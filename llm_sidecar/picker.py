@@ -182,6 +182,10 @@ def pretest(model_id: str, config: Config) -> tuple[bool, str | None]:
         "max_tokens": PRETEST_MAX_TOKENS,
         "temperature": 0.0,
     }
+    if is_ollama and not config.ollama_thinking:
+        # Same as the real calls (client.complete): a local thinking model
+        # is asked not to think, so the probe tests what will be used.
+        payload["reasoning_effort"] = "none"
     try:
         r = httpx.post(url, headers=headers, json=payload, timeout=timeout)
         if r.status_code != 200:

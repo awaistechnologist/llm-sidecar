@@ -585,6 +585,48 @@ you — current state, the candidate order, and why — without probing anything
 
 ---
 
+## Coding on a local model
+
+```bash
+brew install ollama qwen-code      # once
+ollama pull qwen3.6:35b            # once, 23 GB
+cd your-project && llm-sidecar code
+```
+
+A coding agent ([Qwen Code](https://github.com/QwenLM/qwen-code), open
+source) on a model running on your Mac. No subscription, no API credit, and
+your code does not leave the machine: the agent talks only to Ollama on
+localhost. Arguments after `--` go to the agent (`llm-sidecar code --
+--continue`). `--check` sets everything up and reports without starting.
+
+What the command does that running `qwen` by hand does not:
+
+- **Context.** Ollama serves qwen3.6 at 32K tokens and silently drops what
+  does not fit, which an agent experiences as forgetting files it just read.
+  The sidecar makes a 64K copy of the model once (`sidecar-code-…`, no extra
+  disk, hidden from other model lists). `--context` or `code_context`
+  changes it.
+- **Privacy.** Qwen Code's settings live in the sidecar's own folder
+  (`~/.config/llm-sidecar/qwen-code`, via `QWEN_HOME`), never `~/.qwen`, with
+  usage statistics, telemetry, update checks, the model-catalogue download
+  and the feedback prompt off. Environment variables that would send it to a
+  cloud provider (`OPENAI_BASE_URL` and the like) are removed for it.
+- **Memory.** If the model will not fit, other Ollama models are unloaded
+  first, and it says so rather than letting the Mac swap.
+
+`qwen3.6:35b` is the default because it is the strongest coder that fits a
+32–48 GB Mac: 35B parameters with 3B active per token, ~100 tokens/s on an
+M3 Max. `code_model` or `--model` picks another (`llm-sidecar models
+--suggest` lists ones that fit). Expect it to be good at explaining code,
+focused fixes, tests and boilerplate, and well short of a frontier model on
+large multi-step changes. Qwen Code was chosen over Claude Code for this
+because its prompts are much smaller, and on a laptop reading the prompt is
+most of the wait.
+
+The sidecar's own calls to Ollama (summarise, classify, answer…) now ask
+thinking models not to think (`ollama_thinking: false`). A thinking model
+otherwise spends its token budget reasoning and returns no answer.
+
 ## Retrieval: who does the searching
 
 | mode | cost | when |

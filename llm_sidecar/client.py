@@ -215,6 +215,8 @@ def complete(
         # json_schema, and enforce it at decode time. That is strictly better
         # than asking a model nicely and parsing whatever comes back.
         payload["response_format"] = response_format
+    if is_local and not config.ollama_thinking:
+        payload["reasoning_effort"] = "none"
     if web and not is_local:
         payload["plugins"] = [{"id": WEB_PLUGIN_ID, "max_results": web_results}]
     elif web and is_local:
@@ -231,9 +233,19 @@ def complete(
             r.raise_for_status()
             data = r.json()
             _raise_for_body(data, model)
-            message = (data.get("choices") or [{}])[0].get("message", {}) or {}
+            choice = (data.get("choices") or [{}])[0]
+            message = choice.get("message", {}) or {}
+            text = message.get("content") or ""
+            if not text and (message.get("reasoning") or message.get("reasoning_content")) \
+                    and choice.get("finish_reason") == "length":
+                # A thinking model that spent the whole budget reasoning. An
+                # error rather than "" (or the literal None it used to come
+                # back as), so an auto-picked request moves to another model.
+                raise UpstreamError(
+                    f"{model}: used all {max_tokens} tokens thinking and gave no answer; "
+                    "raise max_tokens", status=0)
             return Completion(
-                text=message.get("content", ""),
+                text=text,
                 model=model,
                 usage=_usage_from(data.get("usage") or {}, is_local),
                 latency_s=round(time.time() - started, 3),
@@ -287,6 +299,7 @@ async def stream(
         "temperature": temperature,
         "max_tokens": max_tokens,
         "stream": True,
+        **({"reasoning_effort": "none"} if is_local and not config.ollama_thinking else {}),
         # OpenRouter only reports usage on a streamed response if asked.
         "stream_options": {"include_usage": True},
     }

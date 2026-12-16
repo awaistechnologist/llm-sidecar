@@ -53,6 +53,10 @@ UNSUITABLE_VARIANTS = (":batch", ":online")
 
 def is_specialised(model_id: str) -> bool:
     lower = model_id.lower()
+    # The context-raised copies `llm-sidecar code` makes: the same weights as
+    # a model already listed, so listing them would show every model twice.
+    if "sidecar-code-" in lower:
+        return True
     if any(lower.endswith(v) for v in UNSUITABLE_VARIANTS):
         return True
     return any(k in lower for k in SPECIALISED_KEYWORDS)

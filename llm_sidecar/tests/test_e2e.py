@@ -315,6 +315,23 @@ def test_cli_ask_with_a_local_model(home):
     assert r.returncode == 0 and r.stdout.strip(), r.stderr
 
 
+def test_code_check_sets_up_a_local_agent(home):
+    """`llm-sidecar code --check` against the real Ollama and Qwen Code, in
+    a throwaway home. Skipped unless both are installed with the model."""
+    import shutil
+    if not shutil.which("qwen"):
+        pytest.skip("Qwen Code not installed")
+    tags = httpx.get("http://localhost:11434/api/tags", timeout=3).json().get("models") or []
+    if not any(m["name"].startswith("qwen3.6:35b") for m in tags):
+        pytest.skip("qwen3.6:35b not pulled")
+    r = _cli(home, "code", "--check")
+    assert r.returncode == 0, r.stdout + r.stderr
+    settings = home / "config" / "qwen-code" / "settings.json"
+    s = json.loads(settings.read_text(encoding="utf-8"))
+    assert s["privacy"]["usageStatisticsEnabled"] is False
+    assert s["modelProviders"]["openai"][0]["baseUrl"].startswith("http://localhost:11434")
+
+
 # ── MCP ──────────────────────────────────────────────────────────────────
 
 

@@ -70,6 +70,20 @@ class Config:
     # classifying, which is what most sidecar calls are.
     claude_api_effort: str = "low"
 
+    # ── code (llm-sidecar code: Qwen Code on a local model) ───────────────
+    code_model: str = "qwen3.6:35b"
+    # 64K is what coding agents need to hold a few files and the agent's own
+    # instructions; Ollama's default for this model is 32K.
+    code_context: int = 65536
+
+    # ── local model thinking ──────────────────────────────────────────────
+    # Off for the sidecar's own calls to Ollama (summarise, classify,
+    # answer…). A thinking model otherwise spends its token budget reasoning
+    # and can return no answer at all; qwen3.6 with 300 tokens did exactly
+    # that. Agents that want thinking (llm-sidecar code) talk to Ollama
+    # directly and are unaffected.
+    ollama_thinking: bool = False
+
     # ── search ────────────────────────────────────────────────────────────
     # "auto" probes for a local SearXNG and falls back to DuckDuckGo, so a
     # fresh install works with no setup but transparently upgrades if the
@@ -236,6 +250,8 @@ def _from_env() -> dict:
             out["claude_api_monthly_credit_usd"] = float(os.environ["LLM_SIDECAR_CLAUDE_API_CREDIT"])
         except ValueError:
             pass
+    if os.getenv("LLM_SIDECAR_CODE_MODEL"):
+        out["code_model"] = os.environ["LLM_SIDECAR_CODE_MODEL"]
     if os.getenv("LLM_SIDECAR_CLAUDE_CLI_PATH"):
         out["claude_cli_path"] = os.environ["LLM_SIDECAR_CLAUDE_CLI_PATH"]
     if os.getenv("LLM_SIDECAR_NO_UI"):

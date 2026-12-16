@@ -645,6 +645,13 @@ def main(argv: list[str] | None = None) -> int:
     use = sub.add_parser("usage", help="what you have spent, by model")
     use.add_argument("--days", type=int, default=30, help="0 for all time")
 
+    co = sub.add_parser("code", help="a coding agent (Qwen Code) on a local model; nothing leaves the Mac")
+    co.add_argument("--model", default=None, help="Ollama model (default: config code_model)")
+    co.add_argument("--context", type=int, default=None, help="context length in tokens (default 65536)")
+    co.add_argument("--check", action="store_true", help="set everything up and report, without starting")
+    co.add_argument("agent_args", nargs=argparse.REMAINDER,
+                    help="passed to qwen, after --  (e.g. -- --continue)")
+
     al = sub.add_parser("allowances",
                         help="what each provider has left: credit, free requests, usage windows")
     al.add_argument("--refresh", action="store_true",
@@ -757,6 +764,11 @@ def main(argv: list[str] | None = None) -> int:
         return _usage(args)
     if args.cmd == "allowances":
         return _allowances(args)
+    if args.cmd == "code":
+        from . import code, config as config_mod
+        extra = [a for a in args.agent_args if a != "--"] if args.agent_args else []
+        return code.run(config_mod.load(), model=args.model, context=args.context,
+                        args=extra, check=args.check)
     if args.cmd == "sum":
         return _summarise(args)
     if args.cmd == "image":

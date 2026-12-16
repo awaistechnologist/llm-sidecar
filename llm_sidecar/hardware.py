@@ -223,7 +223,9 @@ def advise(config: Config, context_tokens: int = 8000) -> list[dict]:
     rows = []
     for m in raw:
         name = m.get("name")
-        if not name:
+        if not name or name.startswith("sidecar-code-"):
+            # The context-raised copies `llm-sidecar code` makes share
+            # weights with a model already listed.
             continue
         size = m.get("size", 0)
         a = assess(size, hw, context_tokens)
@@ -253,11 +255,12 @@ def advise(config: Config, context_tokens: int = 8000) -> list[dict]:
 SUGGESTIONS = [
     ("llama3.2:1b", 1.3, "tiny; fine for the fast tier and bulk work"),
     ("llama3.2:3b", 2.0, "good speed/quality trade for summarising and classifying"),
-    ("qwen2.5-coder:7b", 4.7, "code-focused"),
-    ("llama3.1:8b", 4.9, "solid general-purpose default"),
-    ("gemma3:12b", 8.1, "stronger reasoning, still comfortable"),
-    ("gemma3:27b", 17.0, "strong reasoning; needs real memory"),
-    ("qwen2.5:32b", 19.0, "the best of these if it fits"),
+    ("gpt-oss:20b", 14.0, "reasoning and tool use; fast, as only a fraction is active per token"),
+    ("devstral-small-2", 15.0, "Mistral's coding agent model; the lightest good coder"),
+    ("qwen3.6:27b", 18.5, "strong at coding and agents; dense, so steadier than it is fast"),
+    ("north-mini-code-1.0", 19.0, "Cohere's coding agent model, 3B active; fast"),
+    ("qwen3.6:35b", 23.0, "the strongest coder that fits 32-48 GB; 3B active, ~100 tok/s "
+                          "on an M3 Max. The default for `llm-sidecar code`"),
 ]
 
 

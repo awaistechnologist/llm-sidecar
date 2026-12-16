@@ -13,6 +13,35 @@ aimed at whoever reported it. State what changed, what now breaks, and what
 to do instead. Anything that does not demand a change belongs in Added,
 Fixed or Changed.
 
+## [0.13.0] — 2026-12-16
+
+### Added
+- **`llm-sidecar code`: a coding agent on a local model.** Starts Qwen Code
+  (`brew install qwen-code`) against Ollama with `qwen3.6:35b` by default:
+  nothing leaves the machine and nothing is billed. It raises the model's
+  context to 64K (Ollama's 32K default silently drops what does not fit),
+  keeps Qwen Code's settings in the sidecar's folder with statistics,
+  telemetry, update checks and catalogue downloads off, strips environment
+  variables that would redirect it to a cloud provider, and unloads other
+  Ollama models when memory is short. `--model`, `--context`, `--check`;
+  `code_model` and `code_context` in the config.
+- Model suggestions (`llm-sidecar models --suggest`) list current models:
+  qwen3.6, north-mini-code, devstral-small-2, gpt-oss.
+
+### Changed
+- **The sidecar's calls to local thinking models ask them not to think**
+  (`reasoning_effort: none`; `ollama_thinking: true` restores it). qwen3.6
+  given 300 tokens spent all of them reasoning and answered nothing.
+- A reply whose whole token budget went on reasoning is now an error that
+  moves an auto-picked request to another model, rather than an empty
+  answer printed as `None`.
+
+### Action required
+- `qwen3.6` needs Ollama 0.32.4 or later. If you run Ollama 0.9.x from
+  Homebrew: `brew upgrade ollama`. The Homebrew service's name changes in
+  that upgrade (to `sh.brew.ollama`); `brew services restart ollama` handles
+  it.
+
 ## [0.12.1] — 2026-11-27
 
 ### Fixed
