@@ -13,7 +13,7 @@ aimed at whoever reported it. State what changed, what now breaks, and what
 to do instead. Anything that does not demand a change belongs in Added,
 Fixed or Changed.
 
-## [0.13.0] — 2026-12-16
+## [0.13.0] — 2026-12-18
 
 ### Added
 - **`llm-sidecar code`: a coding agent on a local model.** Starts Qwen Code
