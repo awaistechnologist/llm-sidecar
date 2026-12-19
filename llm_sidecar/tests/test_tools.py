@@ -180,6 +180,8 @@ def test_a_tools_pick_is_remembered_apart_from_a_plain_one(cfg, monkeypatch):
 
 
 class _Lines:
+    status_code = 200
+
     def __init__(self, frames):
         self.frames = frames
 

@@ -587,6 +587,7 @@ machine can be added by name:
 llm-sidecar local detect                           # what answers on the usual ports
 llm-sidecar local add omlx http://127.0.0.1:8000   # name it
 llm-sidecar local                                  # its models, sizes, what is loaded
+llm-sidecar local unload                           # free what the servers hold
 ```
 
 Its models become `local/<name>/<model>` and are treated exactly like
@@ -601,7 +602,16 @@ work everywhere a model id does: `--model`, a locked tier, the daemon's
 | asked not to think | `reasoning_effort` | every spelling at once (below) |
 | embeddings | `/api/embed` | `/v1/embeddings` |
 | size and what is loaded | always | oMLX reports both; elsewhere the size is estimated from the name and marked `~` |
-| unloaded to make room for images or `code` | yes | oMLX only (it is the one with an unload call) |
+| unloaded to make room for images or `code` | yes | oMLX and EXO (the two with a way to ask) |
+
+**EXO** is added the same way (`llm-sidecar local add exo
+http://127.0.0.1:52415`) and treated as a cluster. Only what it has
+downloaded is listed, not its whole catalogue. EXO answers for a model only
+once it has an instance of it, so the first call to a model places one and
+waits; `local unload` deletes it again, and until then it holds its memory.
+Whether a model fits is EXO's answer for every machine it has, not a
+measure of this one. EXO does not enforce a JSON schema, so `extract` and
+`response_format` there depend on the model following the prompt.
 
 Three things it does that a plain OpenAI client would not:
 

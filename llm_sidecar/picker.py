@@ -261,6 +261,10 @@ def pretest(model_id: str, config: Config) -> tuple[bool, str | None]:
     payload.update(extras)
     try:
         r = httpx.post(url, headers=headers, json=payload, timeout=timeout)
+        if local.is_server_model(model_id) and local.needs_instance(r):
+            # EXO: start the model, as any other runtime does on a first call.
+            local.place(model_id, config)
+            r = httpx.post(url, headers=headers, json=payload, timeout=timeout)
         if local.is_server_model(model_id) and local.refused_extras(model_id, payload, r.status_code):
             r = httpx.post(url, headers=headers, json=payload, timeout=timeout)
         if r.status_code != 200:

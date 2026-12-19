@@ -236,6 +236,7 @@ def complete(
     retry_on_throttle: bool = True,
     response_format: dict | None = None,
     extra: dict | None = None,
+    _placed: bool = False,
 ) -> Completion:
     """One blocking completion, retrying transient throttling with backoff.
 
@@ -332,6 +333,13 @@ def complete(
                 logger.warning(f"{model} → {status}, retrying in {wait}s")
                 time.sleep(wait)
                 continue
+            if local.is_server_model(model) and not _placed and local.needs_instance(response):
+                # EXO runs a model only once it has been asked to start it.
+                local.place(model, config)
+                return complete(messages, model, config, max_tokens=max_tokens,
+                                temperature=temperature, web=web, web_results=web_results,
+                                retry_on_throttle=retry_on_throttle,
+                                response_format=response_format, extra=extra, _placed=True)
             if local.is_server_model(model) and local.refused_extras(model, payload, status):
                 # A strict server rejected the no-think fields. Once more
                 # without them; it is remembered for later calls.
@@ -352,6 +360,7 @@ async def stream(
     client: httpx.AsyncClient | None = None,
     response_format: dict | None = None,
     extra: dict | None = None,
+    _placed: bool = False,
 ) -> AsyncIterator[dict]:
     """Yield {"type": "token", "text": ...} then a final {"type": "usage", ...}.
 
@@ -401,6 +410,9 @@ async def stream(
             emitted = False
             try:
                 async with client.stream("POST", url, json=payload, headers=headers) as resp:
+                    if resp.status_code >= 400:
+                        # The body is the reason, and is not read unless asked.
+                        await resp.aread()
                     resp.raise_for_status()
                     async for line in resp.aiter_lines():
                         if not line.startswith("data: "):
@@ -441,6 +453,17 @@ async def stream(
                     logger.warning(f"{model} → HTTP {status}, retrying stream in {wait}s")
                     await asyncio.sleep(wait)
                     continue
+                if not emitted and not _placed and local.is_server_model(model) \
+                        and local.needs_instance(e.response):
+                    # Blocking, and off the event loop: placing an instance
+                    # can take a minute.
+                    await asyncio.to_thread(local.place, model, config)
+                    async for event in stream(messages, model, config, max_tokens=max_tokens,
+                                              temperature=temperature, client=client,
+                                              response_format=response_format, extra=extra,
+                                              _placed=True):
+                        yield event
+                    return
                 if not emitted and local.is_server_model(model) \
                         and local.refused_extras(model, payload, status):
                     # A strict server rejected the no-think fields; it is

@@ -261,6 +261,9 @@ def advise(config: Config, context_tokens: int = 8000) -> list[dict]:
             "loaded": bool(m["loaded"]),
             **(assess(m["size_bytes"], hw, context_tokens) if m["size_bytes"]
                else {"verdict": "unknown", "needs_gib": 0.0, "usable_gib": usable_gib(hw)}),
+            # A model on an EXO cluster is judged by EXO, which knows what
+            # every machine in it has free; this one's memory is not the limit.
+            **(local.cluster_fit(config, m) or {}),
         })
 
     rank = {"fits": 0, "tight": 1, "unknown": 2, "too_big": 3}

@@ -29,6 +29,7 @@ import json
 import logging
 import os
 import re
+import time
 from dataclasses import dataclass
 from urllib.parse import quote, urlparse
 
@@ -286,6 +287,8 @@ def listing(srv: Server, timeout: float = 2.0) -> list[dict] | None:
     data = _get(srv, "/v1/models", timeout)
     if data is None:
         return None
+    if _is_exo(data):
+        return _exo_listing(srv, timeout)
     rows: dict[str, dict] = {}
     for m in data.get("data") or []:
         name = m.get("id")
@@ -353,6 +356,164 @@ def listing(srv: Server, timeout: float = 2.0) -> list[dict] | None:
     return list(rows.values())
 
 
+# ── EXO ──────────────────────────────────────────────────────────────────
+#
+# EXO runs a model across several machines, and differs from every other
+# server here in three ways. Its /v1/models is a catalogue of what it could
+# download, 120 entries on a machine holding one. It answers a chat request
+# only for a model it has an "instance" of, and makes one only when asked.
+# And whether a model fits is a question about the cluster, which only EXO
+# can answer.
+
+EXO_READY = ("RunnerReady", "RunnerRunning")
+# A cluster reading tens of GB over a network link. The wait is only paid
+# when an instance has to be made.
+EXO_PLACE_TIMEOUT = 300.0
+
+
+def _is_exo(data: dict) -> bool:
+    return any(m.get("owned_by") == "exo" for m in data.get("data") or [])
+
+
+def _exo_instances(srv: Server, timeout: float = 5.0) -> tuple[dict[str, list[dict]], dict]:
+    """({model: [{id, runners}]}, {runner id: state}) from EXO's state."""
+    state = _get(srv, "/state", timeout) or {}
+    out: dict[str, list[dict]] = {}
+    for iid, wrapped in (state.get("instances") or {}).items():
+        # {"MlxRingInstance": {...}}: one key, naming the kind.
+        inst = next(iter(wrapped.values()), {}) if isinstance(wrapped, dict) else {}
+        shards = inst.get("shardAssignments") or {}
+        if shards.get("modelId"):
+            out.setdefault(shards["modelId"], []).append(
+                {"id": iid, "runners": list((shards.get("runnerToShard") or {}).keys())})
+    runners = {rid: next(iter(v), "") if isinstance(v, dict) else str(v)
+               for rid, v in (state.get("runners") or {}).items()}
+    return out, runners
+
+
+def _exo_listing(srv: Server, timeout: float) -> list[dict]:
+    data = _get(srv, "/v1/models?status=downloaded", timeout) or {}
+    running, _ = _exo_instances(srv, timeout)
+    rows = []
+    for m in data.get("data") or []:
+        name = m.get("id")
+        if not name:
+            continue
+        megabytes = int(m.get("storage_size_megabytes") or 0)
+        tasks = m.get("tasks") or []
+        rows.append({
+            "name": name,
+            "size_bytes": megabytes * 1024 * 1024 or size_from_name(name),
+            "size_estimated": not megabytes,
+            "context_length": int(m.get("context_length") or 0),
+            "loaded": name in running,
+            # Image models are in the same list.
+            "kind": "chat" if not tasks or "TextGeneration" in tasks else "other",
+            "cluster": True,
+        })
+    return rows
+
+
+def _exo_previews(srv: Server, wire: str) -> list[dict]:
+    data = _get(srv, f"/instance/previews?model_id={quote(wire, safe='/')}", 20.0) or {}
+    return [p for p in data.get("previews") or [] if isinstance(p, dict)]
+
+
+def cluster_fit(config: Config, row: dict) -> dict | None:
+    """Whether EXO can place this model now, in the advisor's terms, or
+    None when the row is not EXO's or EXO does not say.
+
+    Its own placement, not this machine's memory: the model may be meant
+    for two machines, and EXO knows what the others have free."""
+    if not row.get("cluster"):
+        return None
+    srv = server(config, row["server"])
+    if srv is None:
+        return None
+    gib = row["size_bytes"] / 1024 ** 3
+    state = _get(srv, "/state", 5.0) or {}
+    memory = list((state.get("nodeMemory") or {}).values())
+
+    def total(field: str) -> float:
+        return sum(((m.get(field) or {}).get("inBytes") or 0) for m in memory) / 1024 ** 3
+
+    shape = {"needs_gib": round(gib, 1), "usable_gib": round(total("ramAvailable"), 1),
+             "nodes": len(memory)}
+    if row.get("loaded"):
+        return {"verdict": "fits", **shape}
+    previews = _exo_previews(srv, row["name"])
+    if not previews:
+        return None
+    if any(not p.get("error") for p in previews):
+        return {"verdict": "fits", **shape}
+    # No room now. Whether that is for good depends on what the cluster
+    # has in all: something else may be loaded, and unloading it is a fix.
+    return {"verdict": "tight" if gib < total("ramTotal") else "too_big", **shape}
+
+
+def needs_instance(response) -> bool:
+    """EXO's answer to a request for a model it is not running."""
+    if response is None or response.status_code != 404:
+        return False
+    try:
+        return "no instance" in response.text.lower()
+    except Exception:
+        return False
+
+
+def place(model: str, config: Config, timeout: float = EXO_PLACE_TIMEOUT) -> None:
+    """Have EXO start an instance of a model and wait until it can answer.
+
+    The placement is EXO's first workable one, which is the one its own
+    dashboard offers first. Raises when the cluster has no room, saying
+    what EXO said."""
+    srv, wire = resolve(model, config)
+    previews = _exo_previews(srv, wire)
+    usable = [p for p in previews if not p.get("error") and p.get("instance")]
+    if not usable:
+        why = next((p["error"] for p in previews if p.get("error")), "it offered no placement")
+        raise SidecarError(
+            f"EXO cannot start {wire} now: {why}. Free memory on the cluster "
+            f"(llm-sidecar local unload) or add a machine.")
+    r = httpx.post(f"{srv.url}/instance", json={"instance": usable[0]["instance"]},
+                   headers=srv.headers, timeout=30.0)
+    r.raise_for_status()
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        instances, runners = _exo_instances(srv)
+        states = [runners.get(rid, "") for inst in instances.get(wire, []) for rid in inst["runners"]]
+        if states and all(s in EXO_READY for s in states):
+            return
+        failed = [s for s in states if "Fail" in s]
+        if failed:
+            raise SidecarError(f"EXO could not load {wire}: {failed[0]}")
+        time.sleep(1.0)
+    raise SidecarError(f"EXO did not have {wire} ready after {timeout:.0f} s")
+
+
+def unload_one(config: Config, model: str) -> bool:
+    """Ask a model's server to drop it. True when it did.
+
+    oMLX has POST /v1/models/<id>/unload; EXO deletes the instance. A
+    server with neither answers 404 and is left alone: there is nothing
+    else to ask."""
+    srv, wire = resolve(model, config)
+    try:
+        r = httpx.post(f"{srv.url}/v1/models/{quote(wire, safe='')}/unload",
+                       headers=srv.headers, timeout=15.0)
+        if r.status_code == 200:
+            return True
+        instances, _ = _exo_instances(srv)
+        done = False
+        for inst in instances.get(wire, []):
+            d = httpx.delete(f"{srv.url}/instance/{inst['id']}", headers=srv.headers, timeout=15.0)
+            done = done or d.status_code == 200
+        return done
+    except httpx.HTTPError:
+        logger.debug("could not unload %s", model, exc_info=True)
+        return False
+
+
 def models_raw(config: Config, timeout: float = 2.0) -> list[dict]:
     """Every model on every declared server, with `server` and `id` added."""
     out = []
@@ -394,21 +555,8 @@ def unload(config: Config, keep: str | None = None) -> list[str]:
     """Ask the servers to drop what they hold, except `keep`. Returns the
     ids that were dropped.
 
-    Only oMLX offers this (POST /v1/models/<id>/unload). A server without
-    it answers 404 and is left alone: there is nothing else to ask."""
-    done = []
-    for mid in loaded(config):
-        if mid == keep:
-            continue
-        srv, wire = resolve(mid, config)
-        try:
-            r = httpx.post(f"{srv.url}/v1/models/{quote(wire, safe='')}/unload",
-                           headers=srv.headers, timeout=15.0)
-            if r.status_code == 200:
-                done.append(mid)
-        except httpx.HTTPError:
-            logger.debug("could not unload %s", mid, exc_info=True)
-    return done
+    oMLX and EXO can; see unload_one."""
+    return [mid for mid in loaded(config) if mid != keep and unload_one(config, mid)]
 
 
 # ── finding servers ──────────────────────────────────────────────────────
@@ -437,8 +585,12 @@ def detect(config: Config | None = None, timeout: float = 0.6) -> list[dict]:
         if data is None or not isinstance(data.get("data"), list):
             continue
         seen.add(url)
+        names = [m.get("id") for m in data["data"] if m.get("id")]
+        if _is_exo(data):
+            # Not its catalogue: what it has downloaded.
+            names = [r["name"] for r in _exo_listing(srv, timeout)]
         out.append({"name": _runtime(srv, data) or guess, "url": url,
-                    "models": [m.get("id") for m in data["data"] if m.get("id")],
+                    "models": names,
                     "configured": url in declared or url.replace("127.0.0.1", "localhost") in declared})
     return out
 

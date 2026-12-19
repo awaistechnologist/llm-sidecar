@@ -44,6 +44,15 @@ Fixed or Changed.
   check, and `llm-sidecar models` shows the speed. `--quick` is load and
   speed only; `--show` prints what is saved. A model that was not in memory
   is unloaded again afterwards.
+- **EXO clusters.** Added like any local server (`llm-sidecar local add exo
+  http://127.0.0.1:52415`), and handled as what it is. Only the models it
+  has downloaded are listed, not its catalogue of 120. A model EXO is not
+  running is started on the first call (EXO answers 404 until it has an
+  "instance"; the sidecar places one and waits for it). Whether a model
+  fits is EXO's own answer for the whole cluster, so a model meant for two
+  machines is not called too big for one.
+- **`llm-sidecar local unload [MODEL]`** frees what a local server holds:
+  oMLX unloads the model, EXO deletes the instance.
 - **`llm-sidecar pull NAME`: download a model with the runtime that runs
   it.** An Ollama tag goes through `ollama pull`; a Hugging Face MLX repo
   into the Hugging Face cache (then oMLX is restarted, with a yes, since it
@@ -107,11 +116,19 @@ Fixed or Changed.
   - **Ollama 0.40.24** beside oMLX: tiers across both, embeddings,
     thinking off, and `code --no-thinking` (Ollama accepts all three
     spellings).
-- **Not tested:** LM Studio, vLLM, and EXO. EXO lists its whole catalogue at
-  `/v1/models`, downloaded or not, so lock a tier to the model you run there
-  instead of letting it be picked. `setup`'s install and download answers
-  (Ollama, a model, SearXNG, the service) were exercised with stand-ins,
-  not for real. Windows was not run at all.
+  - **EXO 1.0.71**, one machine (Qwen3.6-35B-A3B 4-bit): listing, an
+    instance started on the first call in 12 s, completions, streaming,
+    tool calls, extract, `bench` (84 tok/s), unload. EXO does not enforce
+    a JSON schema in `response_format`, which the benchmark's JSON check
+    reports. Two machines were not run.
+  - **Tool calling**: through the daemon to oMLX, and Qwen Code using the
+    daemon as its endpoint (three planted bugs fixed, 34 s).
+  - **`pull`**: one real 1.7 GiB MLX download with the oMLX restart; the
+    Ollama and GGUF paths against the real registry and hub up to the
+    download itself.
+- **Not tested:** LM Studio and vLLM. Tool calling against OpenRouter or
+  Ollama. `setup`'s install answers (Ollama, SearXNG, the service) were
+  exercised with stand-ins, not for real. Windows was not run at all.
 
 ## [0.13.0] — 2026-12-18
 

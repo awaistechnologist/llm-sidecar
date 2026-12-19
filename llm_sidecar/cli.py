@@ -291,6 +291,24 @@ def _local(args) -> int:
         apply()
         return 0
 
+    if args.action == "unload":
+        # What a server holds stays held until it is asked: oMLX keeps a
+        # model for its idle time, EXO keeps an instance until it is deleted.
+        held = local.loaded(cfg)
+        if args.name and args.name not in held:
+            print(f"{args.name} is not in memory. In memory now: {', '.join(held) or 'nothing'}",
+                  file=sys.stderr)
+            return 1
+        done = [m for m in ([args.name] if args.name else held) if local.unload_one(cfg, m)]
+        for m in done:
+            print(f"unloaded {m}")
+        left = [m for m in ([args.name] if args.name else held) if m not in done]
+        for m in left:
+            print(f"{m}: its server has no way to unload a model on request", file=sys.stderr)
+        if not held:
+            print("Nothing is in memory on a local server.")
+        return 1 if left else 0
+
     if args.action == "detect":
         found = local.detect(cfg)
         if not found:
@@ -907,8 +925,9 @@ def main(argv: list[str] | None = None) -> int:
     lo = sub.add_parser("local",
                         help="local servers that speak the OpenAI API (oMLX, LM Studio, mlx-lm…)")
     lo.add_argument("action", nargs="?", default="list",
-                    choices=["list", "detect", "add", "remove"])
-    lo.add_argument("name", nargs="?", default=None, help="a short name, e.g. omlx")
+                    choices=["list", "detect", "add", "remove", "unload"])
+    lo.add_argument("name", nargs="?", default=None,
+                    help="a short name, e.g. omlx; for unload, a model id (default: all)")
     lo.add_argument("url", nargs="?", default=None, help="e.g. http://127.0.0.1:8000")
     lo.add_argument("--api-key", default=None, dest="api_key",
                     help="if the server wants one (saved in the config file, owner-only)")

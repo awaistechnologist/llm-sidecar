@@ -116,10 +116,7 @@ def _unload(model: str, config: Config) -> None:
     """Put back the memory of a model this run loaded."""
     try:
         if local.is_server_model(model):
-            from urllib.parse import quote
-            srv, wire = local.resolve(model, config)
-            httpx.post(f"{srv.url}/v1/models/{quote(wire, safe='')}/unload",
-                       headers=srv.headers, timeout=15.0)
+            local.unload_one(config, model)
         elif model.startswith(OLLAMA_PREFIX):
             httpx.post(f"{config.ollama_host}/api/generate", timeout=15.0,
                        json={"model": model[len(OLLAMA_PREFIX):], "keep_alive": 0})
