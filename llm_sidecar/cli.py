@@ -9,6 +9,7 @@
     llm-sidecar answer "question"  # grounded answer with citations
     llm-sidecar verify "claim"   # fact-check with citations
     llm-sidecar models           # local models scored against this machine
+    llm-sidecar bench            # measure them: load time, speed, tool calling
     llm-sidecar local            # local servers (oMLX, LM Studio…): list, detect, add
     llm-sidecar usage            # what you have spent
     llm-sidecar sum FILE         # summarise a file
@@ -113,10 +114,14 @@ def _models(args) -> int:
     mark = {"fits": "✓", "tight": "~", "too_big": "✗", "unknown": "?"}
     # Ids, so a row can be pasted into --model. Served models have long ones.
     width = max(26, max(len(r["id"]) for r in rows))
+    from . import bench
+    speeds = bench.speeds()
     print(f"{'':2} {'MODEL':<{width}} {'SIZE':>8} {'NEEDS':>7}  {'PARAMS':>6}  {'QUANT':<8} STATE")
     estimated = False
     for r in rows:
         state = "loaded" if r.get("loaded") else ""
+        if r["id"] in speeds:
+            state = f"{speeds[r['id']]:.0f} tok/s" + (", loaded" if state else "")
         # "~" marks a size worked out from the model's name: the server
         # lists ids only.
         est = "~" if r.get("size_estimated") and r["size_gib"] else " "
@@ -129,7 +134,72 @@ def _models(args) -> int:
         print("~ before a size: the server's estimate, or worked out from the model's name.")
     print("All of them are usable. \"loaded\" means it is in memory now and answers")
     print("immediately; the rest cost a load first. Ollama unloads after ~5 idle minutes.")
+    if not speeds:
+        print("Speeds are not measured yet: llm-sidecar bench")
     return 0
+
+
+def _bench(args) -> int:
+    from . import bench, config as config_mod, local
+
+    cfg = config_mod.load()
+    if args.show:
+        saved = bench.results()
+        if args.json:
+            print(json.dumps(saved, indent=2))
+            return 0
+        if not saved:
+            print("Nothing measured yet. Run: llm-sidecar bench")
+            return 1
+        _bench_table(saved)
+        return 0
+
+    names = bench.targets(cfg, args.models, everything=args.all)
+    if not names:
+        print("No local model to benchmark. See: llm-sidecar setup", file=sys.stderr)
+        return 1
+    print(f"Benchmarking {len(names)} model(s), one at a time. Each is loaded, timed and, "
+          "if it was not\nalready in memory, unloaded again. A large model takes a minute "
+          "or two.\n", file=sys.stderr)
+    # What is in memory goes first, while it still is: loading another
+    # model can make the server drop it.
+    held = [n for n in names if bench._is_loaded(n, cfg) and local.is_local(n)]
+    names = held + [n for n in names if n not in held]
+    done = {}
+    for name in names:
+        print(f"  {name} …", file=sys.stderr, flush=True)
+        done[name] = bench.run_one(name, cfg, quick=args.quick)
+    dropped = [n for n in held if not bench._is_loaded(n, cfg)]
+    if dropped:
+        print(f"\n  {', '.join(dropped)} was in memory before this and the server has "
+              "dropped it\n  to make room; its next call loads it again.", file=sys.stderr)
+    if args.json:
+        print(json.dumps(done, indent=2))
+    else:
+        print(file=sys.stderr)
+        _bench_table(done)
+        print("\nSaved. `fast` now picks by the measured speed, and a request with tools "
+              "skips a\nmodel that failed the tools check. Run again after changing models "
+              "or runtimes.")
+    return 0 if any("error" not in r for r in done.values()) else 1
+
+
+def _bench_table(rows: dict) -> None:
+    def num(v, unit, digits=0):
+        return f"{v:.{digits}f}{unit}" if v is not None else "–"
+
+    width = max(26, max(len(k) for k in rows))
+    print(f"{'MODEL':<{width}} {'LOAD':>7} {'FIRST':>7} {'READS':>11} {'WRITES':>10}  CHECKS")
+    for name, r in sorted(rows.items(), key=lambda kv: -(kv[1].get("tok_s") or 0)):
+        if "error" in r:
+            print(f"{name:<{width}} failed: {r['error']}")
+            continue
+        checks = r.get("checks")
+        shown = "  ".join(f"{k} {'✓' if ok else '✗'}" for k, ok in checks.items()) if checks else "–"
+        print(f"{name:<{width}} {num(r.get('load_s'), 's', 1):>7} {num(r.get('first_s'), 's', 2):>7}"
+              f" {num(r.get('prompt_tok_s'), ' tok/s'):>11} {num(r.get('tok_s'), ' tok/s'):>10}  {shown}")
+    print("\nLOAD: cold start, – if it was already in memory. FIRST: wait for the first token."
+          "\nREADS: prompt tokens per second. WRITES: tokens per second while answering.")
 
 
 def _local(args) -> int:
@@ -771,6 +841,15 @@ def main(argv: list[str] | None = None) -> int:
     mods.add_argument("--suggest", action="store_true",
                       help="what to pull, based on your memory, rather than what you have")
 
+    bn = sub.add_parser("bench", help="measure your local models: load time, speed, and what they can do")
+    bn.add_argument("models", nargs="*",
+                    help="model ids as `llm-sidecar models` lists them (default: every local "
+                         "model that fits)")
+    bn.add_argument("--all", action="store_true", help="include models that may not fit in memory")
+    bn.add_argument("--quick", action="store_true", help="load time and writing speed only")
+    bn.add_argument("--show", action="store_true", help="print the saved results without running")
+    bn.add_argument("--json", action="store_true")
+
     use = sub.add_parser("usage", help="what you have spent, by model")
     use.add_argument("--days", type=int, default=30, help="0 for all time")
 
@@ -907,6 +986,8 @@ def main(argv: list[str] | None = None) -> int:
         return setup.run("check" if check else "yes" if args.yes else "ask")
     if args.cmd == "models":
         return _models(args)
+    if args.cmd == "bench":
+        return _bench(args)
     if args.cmd == "usage":
         args.days = args.days or None
         return _usage(args)

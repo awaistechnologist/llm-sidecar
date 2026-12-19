@@ -548,6 +548,20 @@ have and scores it against your actual memory:
 ```bash
 llm-sidecar models              # what you have, and whether it fits
 llm-sidecar models --suggest    # what to pull, given your RAM
+llm-sidecar bench               # how fast each one is here, and what it can do
+```
+
+`bench` runs each model that fits and records its load time, the wait for
+the first token, how fast it reads a prompt and writes an answer, and whether
+it gets an exact answer, a JSON schema and a tool call right. The numbers are
+kept and used: `fast` picks by measured speed, and a request carrying tools
+skips a model that failed the tools check.
+
+```console
+$ llm-sidecar bench
+MODEL                                      LOAD   FIRST       READS     WRITES  CHECKS
+local/omlx/…Qwen4-35B-A3B-oQ4e-mtp         6.8s   0.20s  1035 tok/s   86 tok/s  answer ✓  json ✓  tools ✓
+local/omlx/…Qwen3.8-27B-4bit               6.4s   0.46s   177 tok/s   17 tok/s  answer ✓  json ✓  tools ✓
 ```
 
 `models` also shows which are loaded in memory right now. All installed models

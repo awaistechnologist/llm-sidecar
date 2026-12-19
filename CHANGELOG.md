@@ -35,6 +35,15 @@ Fixed or Changed.
   and `stream()` yields `reasoning`, `tool_calls` and `finish` events. A
   request with tools is auto-routed only to models that accept them
   (OpenRouter's `supported_parameters`) and is never served from the cache.
+- **`llm-sidecar bench`: measure the local models on this machine.** For
+  each one that fits: seconds to load, seconds to the first token, prompt
+  tokens read per second, tokens written per second, and three checks (an
+  exact answer, a JSON schema, a tool call). Results are saved and used:
+  `fast` orders local models by measured speed in place of the guess from
+  size and name, a request with tools skips a model that failed the tools
+  check, and `llm-sidecar models` shows the speed. `--quick` is load and
+  speed only; `--show` prints what is saved. A model that was not in memory
+  is unloaded again afterwards.
 - **`llm-sidecar setup`: a guided first run**, and `llm-sidecar doctor`, the
   same checks with no questions. It looks at the machine and asks only about
   what is missing: a runtime (it finds Ollama and local servers, starts oMLX

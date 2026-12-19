@@ -114,8 +114,32 @@ def _local_for_tier(models: list, tier: str | None) -> list[str]:
     if tier == "fast":
         # Smallest first — the point of the tier is latency. Anything tiny
         # enough to be useless is still better here than a 30-second load.
-        return [m.id for m in sorted(models, key=_work_per_token)]
+        return [m.id for m in sorted(models, key=_slowness(models))]
     return [m.id for m in reversed(by_size)]
+
+
+def _slowness(models: list):
+    """A sort key for `fast`: seconds per token, measured where
+    `llm-sidecar bench` has run and estimated for the rest.
+
+    With nothing measured it is the work per token, as before. With some
+    measured, the others are placed among them by scaling their work per
+    token with what the measured ones show this machine does with it, so a
+    model does not win or lose the tier for not having been benchmarked."""
+    from . import bench
+    measured = {m.id: s for m in models if (s := bench.speeds().get(m.id))}
+    if not measured:
+        return _work_per_token
+    by_id = {m.id: m for m in models}
+    rates = sorted(s * _work_per_token(by_id[i]) for i, s in measured.items()
+                   if _work_per_token(by_id[i]))
+    per_second = rates[len(rates) // 2] if rates else 0.0
+
+    def key(m: ModelInfo) -> float:
+        if m.id in measured:
+            return 1.0 / measured[m.id]
+        return _work_per_token(m) / per_second if per_second else 0.0
+    return key
 
 
 # "A3B" in Qwen3.6-35B-A3B: a mixture-of-experts model that runs 3B of its
@@ -182,6 +206,11 @@ def candidates(config: Config, budget: str, tier: str | None = None,
 
     on_machine = _local_for_tier(
         catalogue.ollama_models(config) + local.models(config), tier)
+    if tools:
+        # A local model is assumed to take tools unless a benchmark offered
+        # it one and it did not call it.
+        from . import bench
+        on_machine = [m for m in on_machine if not bench.fails_tools(m)]
     return cloud_candidates + on_machine if config.has_cloud else on_machine + cloud_candidates
 
 
