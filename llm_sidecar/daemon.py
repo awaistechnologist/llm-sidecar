@@ -29,7 +29,9 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import Sidecar, __version__, client, local
+from starlette.concurrency import run_in_threadpool
+
+from . import Sidecar, __version__, caller, client, local
 from .config import Config
 from .types import NoWorkingModel, SidecarError
 
@@ -257,6 +259,18 @@ def create_app(config: Config | None = None) -> FastAPI:
     # checks the Host header (DNS rebinding, and Tailscale making phone
     # requests arrive from 127.0.0.1).
     from . import phone as phone_mod
+
+    # Registered before the host guard, so it runs inside it: a refused
+    # request is not worth looking up.
+    @app.middleware("http")
+    async def note_caller(request, call_next):
+        if request.method == "POST":
+            peer = request.client
+            caller.current.set(await run_in_threadpool(
+                caller.describe, request.headers,
+                peer.host if peer else None, peer.port if peer else None))
+        return await call_next(request)
+
     phone_mod.install_host_guard(app, cfg)
 
     def require_token(authorization: str | None = Header(default=None)) -> None:
@@ -498,13 +512,13 @@ def create_app(config: Config | None = None) -> FastAPI:
             raise HTTPException(status_code=409,
                                 detail="This daemon uses a different config file.")
 
-    def persist() -> bool:
-        """Write the running settings to the config file. The API key is
-        carried over as it is on disk, never added: saving a budget must not
-        also save a key the user chose to keep in memory."""
+    def persist(*changed: str) -> bool:
+        """Write the named settings to the config file, leaving the rest of
+        it alone. The API key is never added: saving a budget must not also
+        save a key the user chose to keep in memory."""
         from . import config as config_mod
         try:
-            config_mod.save(cfg)
+            config_mod.save(cfg, only=changed)
             return True
         except OSError as e:
             logger.warning(f"could not save settings: {e}")
@@ -530,7 +544,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         persisted = False
         if req.persist:
             try:
-                config_mod.save(cfg, include_api_key=True)
+                config_mod.save(cfg, include_api_key=True, only=("openrouter_api_key",))
                 persisted = True
             except OSError as e:
                 raise HTTPException(status_code=500, detail=f"Could not write config: {e}") from e
@@ -549,7 +563,8 @@ def create_app(config: Config | None = None) -> FastAPI:
                                 detail=f"Unknown budget {req.budget!r}. Expected one of {BUDGET_ALIASES}.")
         cfg.default_budget = req.budget
         sidecar._resolved.clear()
-        return {"ok": True, "default_budget": cfg.default_budget, "persisted": persist()}
+        return {"ok": True, "default_budget": cfg.default_budget,
+                "persisted": persist("default_budget")}
 
     @app.post("/config/tier")
     def set_tier(req: TierRequest, _: None = Depends(require_token), __: None = Depends(same_config)) -> dict:
@@ -563,14 +578,18 @@ def create_app(config: Config | None = None) -> FastAPI:
         if req.tier not in TIER_ALIASES:
             raise HTTPException(status_code=400,
                                 detail=f"Unknown tier {req.tier!r}. Expected one of {TIER_ALIASES}.")
-        models = dict(cfg.models)
+        # Start from the file's pins, not this process's copy: another tier
+        # may have been changed there since the daemon started.
+        from . import config as config_mod
+        on_disk = config_mod._from_file(config_mod.CONFIG_FILE).get("models")
+        models = {**cfg.models, **on_disk} if isinstance(on_disk, dict) else dict(cfg.models)
         if req.model:
             models[req.tier] = req.model
         else:
             models.pop(req.tier, None)
         cfg.models = models
         sidecar._resolved.clear()
-        return {"ok": True, "models": cfg.models, "persisted": persist()}
+        return {"ok": True, "models": cfg.models, "persisted": persist("models")}
 
     @app.post("/config/local-servers")
     def set_local_servers(req: LocalServersRequest, _: None = Depends(require_token),
@@ -734,7 +753,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         cfg.claude_cli_enabled = bool(req.enabled)
         if req.path is not None:
             cfg.claude_cli_path = req.path or None
-        persist()
+        persist("claude_cli_enabled", *(("claude_cli_path",) if req.path is not None else ()))
         return {
             "enabled": cfg.claude_cli_enabled,
             "installed": claude_cli.binary(cfg) is not None,
@@ -759,7 +778,10 @@ def create_app(config: Config | None = None) -> FastAPI:
             cfg.claude_api_monthly_credit_usd = max(0.0, float(req.monthly_credit_usd))
         if req.reset_day is not None:
             cfg.claude_api_reset_day = min(31, max(1, int(req.reset_day)))
-        persist()
+        persist(*(name for name, value in (
+            ("claude_api_enabled", req.enabled),
+            ("claude_api_monthly_credit_usd", req.monthly_credit_usd),
+            ("claude_api_reset_day", req.reset_day)) if value is not None))
         return {**claude_api.check(cfg), **claude_api.spend(cfg),
                 "models": [m.id for m in claude_api.models(cfg)]}
 

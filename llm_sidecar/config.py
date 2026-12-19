@@ -324,7 +324,7 @@ def load(**overrides) -> Config:
 
 
 def save(config: Config, include_api_key: bool = False,
-         clear_api_key: bool = False) -> Path:
+         clear_api_key: bool = False, only: tuple[str, ...] | None = None) -> Path:
     """Persist config to disk. Returns the path written.
 
     The API key is not *written* unless explicitly requested — this file is
@@ -336,7 +336,12 @@ def save(config: Config, include_api_key: bool = False,
     provider toggle — rewrote the file without the key and silently
     deauthenticated a user who had deliberately persisted one. So a key
     already on disk is carried over untouched unless the caller is explicitly
-    setting or clearing it."""
+    setting or clearing it.
+
+    `only` names the settings that changed: every other one is left as the
+    file has it. The daemon needs this. Its copy of the config dates from when
+    it started, and writing all of it back undid whatever had been edited or
+    saved since."""
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     data = asdict(config)
     data["retry_delays"] = list(config.retry_delays)
@@ -346,6 +351,10 @@ def save(config: Config, include_api_key: bool = False,
             existing = _from_file(CONFIG_FILE).get("openrouter_api_key")
             if existing:
                 data["openrouter_api_key"] = existing
+    if only is not None:
+        on_disk = _from_file(CONFIG_FILE)
+        if on_disk:
+            data = {**on_disk, **{k: data[k] for k in only if k in data}}
     tmp = CONFIG_FILE.with_suffix(".json.tmp")
     # Owner-only from the first byte: the file can hold an API key, and
     # open() would otherwise create it world-readable (umask 022).

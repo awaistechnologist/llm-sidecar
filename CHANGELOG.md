@@ -13,6 +13,22 @@ aimed at whoever reported it. State what changed, what now breaks, and what
 to do instead. Anything that does not demand a change belongs in Added,
 Fixed or Changed.
 
+## [0.14.1] — 2026-12-19
+
+### Fixed
+- **Saving a setting no longer undoes others.** The daemon wrote its whole
+  copy of the config, taken when it started, over the file: pinning a tier
+  could revert a `code_model` edited or saved since. It now writes only the
+  setting that changed.
+- **Running the tests no longer writes to your usage log or caches.** Their
+  paths are fixed at import, so redirecting the data directory missed them.
+
+### Added
+- **The usage log says which app asked.** Daemon requests record the calling
+  program and the name of its folder (never the path), or the
+  `X-Sidecar-Caller` header when a tool sends one. `llm-sidecar usage` lists
+  them. Stored only in the local usage log.
+
 ## [0.14.0] — 2026-12-19
 
 ### Added

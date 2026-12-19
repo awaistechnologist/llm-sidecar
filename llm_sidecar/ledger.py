@@ -19,6 +19,8 @@ import time
 from collections import defaultdict
 from pathlib import Path
 
+from . import caller
+
 logger = logging.getLogger("llm_sidecar.ledger")
 
 DATA_DIR = Path(os.getenv("LLM_SIDECAR_DATA", Path.home() / ".local" / "share" / "llm-sidecar"))
@@ -60,6 +62,8 @@ def record(
             "cached": cached,
             "latency_s": round(latency_s, 3),
         }
+        if who := caller.current.get():
+            entry["caller"] = who
         _rotate_if_large()
         with LEDGER_FILE.open("a", encoding="utf-8") as f:
             f.write(json.dumps(entry) + "\n")
@@ -101,6 +105,7 @@ def summary(days: int | None = None) -> dict:
         lambda: {"calls": 0, "cost_usd": 0.0, "total_tokens": 0, "cached": 0, "latency_s": 0.0}
     )
     total_cost, total_tokens, cached = 0.0, 0, 0
+    by_caller: dict[tuple[str, str], int] = defaultdict(int)
 
     for e in entries:
         tok = e.get("prompt_tokens", 0) + e.get("completion_tokens", 0)
@@ -114,6 +119,8 @@ def summary(days: int | None = None) -> dict:
             cached += 1
         total_cost += e.get("cost_usd", 0.0)
         total_tokens += tok
+        if e.get("caller"):
+            by_caller[(e["caller"], e.get("model", "unknown"))] += 1
 
     models = []
     for name, m in by_model.items():
@@ -135,6 +142,8 @@ def summary(days: int | None = None) -> dict:
         "since": entries[0]["ts"],
         "days": days,
         "by_model": models,
+        "by_caller": [{"caller": c, "model": m, "calls": n}
+                      for (c, m), n in sorted(by_caller.items(), key=lambda x: -x[1])],
     }
 
 

@@ -119,7 +119,10 @@ def _small_ollama_model() -> str | None:
         tags = httpx.get("http://localhost:11434/api/tags", timeout=2).json().get("models") or []
     except (httpx.HTTPError, ValueError):
         return None
-    chat = [m for m in tags if "embed" not in m["name"]]
+    # By capability where Ollama says: bge-m3 embeds and has no "embed" in
+    # its name, and being the smallest it was asked to chat.
+    chat = [m for m in tags if "embed" not in m["name"]
+            and "completion" in (m.get("capabilities") or ["completion"])]
     return f"ollama/{min(chat, key=lambda m: m.get('size', 1e18))['name']}" if chat else None
 
 

@@ -393,6 +393,10 @@ def _usage(args) -> int:
     for m in s["by_model"]:
         print(f"{m['model'][:40]:<40} {m['calls']:>6} {m['cost_usd']:>10.4f} "
               f"{m['total_tokens']:>10,} {m['avg_latency_s']:>6.1f}s")
+    if s.get("by_caller"):
+        print(f"\n{'CALLS':>6}  WHO ASKED, AND FOR WHICH MODEL")
+        for c in s["by_caller"][:15]:
+            print(f"{c['calls']:>6}  {c['caller']}  →  {c['model']}")
     return 0
 
 
