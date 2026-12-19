@@ -229,6 +229,17 @@ def pretest(model_id: str, config: Config) -> tuple[bool, str | None]:
         if local.is_server_model(model_id) and local.refused_extras(model_id, payload, r.status_code):
             r = httpx.post(url, headers=headers, json=payload, timeout=timeout)
         if r.status_code != 200:
+            if local.is_server_model(model_id):
+                # A local server usually says why, and the why is the fix:
+                # oMLX answers 507 with "does not fit under the memory
+                # ceiling; close other apps".
+                try:
+                    body = r.json()
+                    detail = body.get("detail") or (body.get("error") or {}).get("message") or ""
+                except (ValueError, AttributeError):
+                    detail = ""
+                if detail:
+                    return False, f"HTTP {r.status_code}: {str(detail)[:200]}"
             return False, f"HTTP {r.status_code}"
         choices = r.json().get("choices") or []
         if not choices:

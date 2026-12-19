@@ -291,12 +291,15 @@ def listing(srv: Server, timeout: float = 2.0) -> list[dict] | None:
         name = m.get("id")
         if not name:
             continue
+        # llama.cpp describes the loaded model under `meta`: its size on
+        # disk and the context it was started with.
+        meta = m.get("meta") if isinstance(m.get("meta"), dict) else {}
         rows[name] = {
             "name": name,
-            "size_bytes": size_from_name(name),
-            "size_estimated": True,
+            "size_bytes": int(meta.get("size") or 0) or size_from_name(name),
+            "size_estimated": not meta.get("size"),
             "context_length": int(m.get("max_model_len") or m.get("context_length")
-                                  or m.get("context_window") or 0),
+                                  or m.get("context_window") or meta.get("n_ctx") or 0),
             # mlx-vlm says this in the list itself; most servers do not.
             "loaded": m["loaded"] if isinstance(m.get("loaded"), bool) else None,
             "kind": _kind(m.get("model_type") or m.get("type"), name),

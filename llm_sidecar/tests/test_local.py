@@ -476,6 +476,8 @@ def test_code_makes_room_by_unloading_other_models_only_when_short(fake, cfg, co
     monkeypatch.setattr(hardware, "available_now_gib", lambda: 8.0)
     note = code.make_room_server(cfg, "local/omlx/Qwen3.8-27B-4bit", row)
     assert "unloaded qwen4-35b" in note and "needs about 16 GiB" in note
+    guess = code.make_room_server(cfg, "local/omlx/Qwen3.8-27B-4bit", {**row, "size_estimated": True})
+    assert "estimates about 16 GiB" in guess and "may still fit" in guess
     assert code.make_room_server(cfg, "local/omlx/qwen4-35b", {"loaded": True, "size_bytes": 1}) is None
 
 
@@ -595,3 +597,22 @@ def test_a_size_measured_while_loaded_is_used_after_the_model_is_unloaded(fake, 
     assert row["size_bytes"] == 22 * GIB and row["size_estimated"] is False and row["loaded"] is False
     # A model never seen loaded keeps the server's estimate.
     assert {r["name"]: r for r in local.listing(srv)}["Qwen3.8-27B-4bit"]["size_estimated"] is True
+
+
+def test_llama_cpp_reports_size_and_context_under_meta(fake, cfg, monkeypatch):
+    monkeypatch.setattr(httpx, "get", lambda url, **k: httpx.Response(
+        200 if url.endswith("/v1/models") else 404, request=httpx.Request("GET", url), json={"data": [
+            {"id": "unsloth/Qwen3-1.7B-GGUF:Q4_K_M", "owned_by": "llamacpp",
+             "meta": {"n_ctx": 40960, "n_params": 1720574976, "size": 1101457408}}]}))
+    (row,) = local.listing(local.server(cfg, "plain"))
+    assert row["size_bytes"] == 1101457408 and row["size_estimated"] is False
+    assert row["context_length"] == 40960 and row["kind"] == "chat"
+
+
+def test_a_probe_passes_on_what_the_server_said(fake, cfg, monkeypatch):
+    from llm_sidecar import picker
+    monkeypatch.setattr(httpx, "post", lambda url, **k: httpx.Response(
+        507, request=httpx.Request("POST", url),
+        json={"error": {"message": "Model does not fit under the memory ceiling. Close other apps."}}))
+    ok, why = picker.pretest("local/omlx/qwen4-35b", cfg)
+    assert ok is False and why.startswith("HTTP 507: Model does not fit")

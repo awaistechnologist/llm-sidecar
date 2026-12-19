@@ -230,6 +230,12 @@ def make_room(config: Config, model: str, variant: str) -> str | None:
     note = f"unloaded {', '.join(others)} to make room. " if others else ""
     if free_after >= need + MEMORY_MARGIN_GIB:
         return note.rstrip() or None
+    if row.get("size_estimated"):
+        # The server's guess from the files, before it has loaded the model.
+        # It was 34 GiB for a model that then ran in 21, so this is a
+        # caution and not a prediction.
+        return (f"{note}The server estimates about {need:.0f} GiB for this model, which it has "
+                f"not loaded yet, and {free_after:.0f} GiB is free. It may still fit.")
     return (f"{note}The model needs about {need:.0f} GiB and {free_after:.0f} GiB is free. "
             f"It may be slow, or make the Mac swap; closing an app first will help.")
 

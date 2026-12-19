@@ -301,7 +301,10 @@ def _pick_suggestion(rows: list[dict]) -> dict | None:
 def step_models(ui: UI, cfg: Config, hw: dict) -> list[dict]:
     """A chat model that fits. Returns the installed rows."""
     ui.head("Local models: what you have")
-    rows = hardware.advise(cfg)
+    from . import catalogue
+    # The advisor lists everything installed; an embedding model is not a
+    # model to chat with, and has its own step below.
+    rows = [r for r in hardware.advise(cfg) if not catalogue.is_specialised(r["id"])]
     for r in rows[:6]:
         mark = {"fits": OK, "tight": WARN, "too_big": BAD, "unknown": INFO}[r["verdict"]]
         size = f"{r['size_gib']:.1f} GiB" if r["size_gib"] else "size unknown"

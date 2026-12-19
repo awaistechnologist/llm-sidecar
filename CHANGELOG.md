@@ -61,14 +61,25 @@ Fixed or Changed.
   marked `~` in `llm-sidecar models` and `local`.
 
 ### Tested
-- Live on an M3 Max, 36 GB, against oMLX 0.8.7 (Qwen4-35B-A3B and
-  Qwen3.8-27B, both 4-bit) and mlx-vlm 0.8.5 (Qwen3.6-35B-A3B 4-bit):
-  completions, streaming, `response_format`, classify, extract, summarise,
-  embeddings and ranking, the daemon as an OpenAI endpoint, unload, and
-  Qwen Code 0.30.6 in its analyse-only mode finding three planted bugs.
-- **Not tested:** LM Studio, llama.cpp, vLLM and EXO (the code assumes only
-  `/v1/models` and `/v1/chat/completions`); Qwen Code editing files and
-  running commands on a served model; `--no-thinking` with Ollama.
+- Live on an M3 Max, 36 GB:
+  - **oMLX 0.8.7** (Qwen4-35B-A3B and Qwen3.8-27B, 4-bit): completions,
+    streaming, `response_format`, classify, extract, summarise, embeddings
+    and ranking, the daemon as an OpenAI endpoint, unload, `setup` and
+    `doctor`, and Qwen Code 0.30.6 fixing three planted bugs and running
+    the tests in 57 s.
+  - **mlx-vlm 0.8.5** (Qwen3.6-35B-A3B 4-bit): listing, completions,
+    streaming.
+  - **llama.cpp** (Qwen3 1.7B): listing with its own size and context,
+    completions, streaming, extract. Without the no-think fields the model
+    spent 400 tokens reasoning and answered nothing; with them, 4 tokens.
+  - **Ollama 0.40.24** beside oMLX: tiers across both, embeddings,
+    thinking off, and `code --no-thinking` (Ollama accepts all three
+    spellings).
+- **Not tested:** LM Studio, vLLM, and EXO. EXO lists its whole catalogue at
+  `/v1/models`, downloaded or not, so lock a tier to the model you run there
+  instead of letting it be picked. `setup`'s install and download answers
+  (Ollama, a model, SearXNG, the service) were exercised with stand-ins,
+  not for real. Windows was not run at all.
 
 ## [0.13.0] — 2026-12-18
 
