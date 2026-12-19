@@ -29,7 +29,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import Sidecar, __version__
+from . import Sidecar, __version__, local
 from .config import Config
 from .types import NoWorkingModel, SidecarError
 
@@ -43,6 +43,10 @@ BUDGET_ALIASES = ("free", "cheap", "best")
 class Message(BaseModel):
     role: str
     content: str = ""
+
+
+class LocalServersRequest(BaseModel):
+    servers: dict = {}
 
 
 class TierRequest(BaseModel):
@@ -404,7 +408,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         if not cfg.has_cloud:
             # pick() drops cloud candidates without a key, so showing them
             # here would promise something that cannot happen.
-            candidates = [c for c in candidates if c.startswith("ollama/")]
+            candidates = [c for c in candidates if local.is_local(c)]
 
         if pinned:
             state, model = "pinned", pinned
@@ -443,6 +447,8 @@ def create_app(config: Config | None = None) -> FastAPI:
             "key_preview": _mask(cfg.openrouter_api_key),
             "default_budget": cfg.default_budget,
             "ollama_host": cfg.ollama_host,
+            # Names and addresses only; a server's API key is never returned.
+            "local_servers": [{"name": s.name, "url": s.url} for s in local.servers(cfg)],
             "search_provider": cfg.search_provider,
             "models": cfg.models,
         }
@@ -538,6 +544,22 @@ def create_app(config: Config | None = None) -> FastAPI:
         cfg.models = models
         sidecar._resolved.clear()
         return {"ok": True, "models": cfg.models, "persisted": persist()}
+
+    @app.post("/config/local-servers")
+    def set_local_servers(req: LocalServersRequest, _: None = Depends(require_token),
+                          __: None = Depends(same_config)) -> dict:
+        """Replace the declared local servers (`llm-sidecar local add/remove`
+        applying its change to a running daemon). Not persisted here: the
+        CLI has already written the file, and this daemon may have been
+        started with a session-only key it must not write back."""
+        for name, spec in req.servers.items():
+            url = spec if isinstance(spec, str) else (spec or {}).get("url", "")
+            problem = local.check_entry(name, url)
+            if problem:
+                raise HTTPException(status_code=400, detail=f"{name}: {problem}")
+        cfg.local_servers = dict(req.servers)
+        sidecar._resolved.clear()
+        return {"ok": True, "local_servers": [s.name for s in local.servers(cfg)]}
 
     @app.post("/ops/summarise")
     def summarise(req: SummariseRequest, _: None = Depends(require_token)) -> dict:
@@ -753,7 +775,9 @@ def create_app(config: Config | None = None) -> FastAPI:
             for a in ("auto",) + TIER_ALIASES + BUDGET_ALIASES
         ]
         for m in sidecar.models():
-            if m.is_local:
+            if local.is_server_model(m.id):
+                owner = local.split(m.id)[0]
+            elif m.is_local:
                 owner = "ollama"
             elif m.id.startswith("claude/"):
                 owner = "claude-cli"
@@ -767,6 +791,8 @@ def create_app(config: Config | None = None) -> FastAPI:
                 "owned_by": owner,
                 "created": 0,
                 "context_length": m.context_length,
+                # Lets a client group these without knowing server names.
+                **({"local_server": True} if local.is_server_model(m.id) else {}),
             })
         return {"object": "list", "data": data}
 
@@ -886,7 +912,7 @@ async def _stream_body(sidecar, rid, created, msgs, target, req):
                 },
                 "x_sidecar": {
                     "cost_usd": usage.cost_usd,
-                    "local": model.startswith("ollama/"),
+                    "local": local.is_local(model),
                     "streamed": True,
                 },
             }) + "\n\n"

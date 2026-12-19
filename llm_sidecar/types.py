@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+# Runs on the user's own hardware and bills nothing: Ollama, or a declared
+# OpenAI-compatible local server (see local.py).
+LOCAL_PREFIXES = ("ollama/", "local/")
+
 
 @dataclass
 class Usage:
@@ -36,12 +40,13 @@ class Completion:
 
     @property
     def is_local(self) -> bool:
-        return self.model.startswith("ollama/")
+        return self.model.startswith(LOCAL_PREFIXES)
 
 
 @dataclass
 class ModelInfo:
-    """A model in the OpenRouter catalogue, or a locally-installed Ollama model."""
+    """A model in the OpenRouter catalogue, or one installed locally (Ollama
+    or a local server)."""
     id: str
     name: str
     context_length: int = 0
@@ -56,7 +61,7 @@ class ModelInfo:
 
     @property
     def is_local(self) -> bool:
-        return self.id.startswith("ollama/")
+        return self.id.startswith(LOCAL_PREFIXES)
 
 
 @dataclass

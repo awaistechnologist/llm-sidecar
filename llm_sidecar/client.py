@@ -1,7 +1,8 @@
 """Inference — the actual model calls.
 
-Ollama and OpenRouter both speak OpenAI-compatible chat completions, so the
-only difference is the base URL and the auth header. That symmetry is what
+Ollama, OpenRouter and the local servers in local.py (oMLX, mlx-lm, LM
+Studio…) all speak OpenAI-compatible chat completions, so the only
+difference is the base URL and the auth header. That symmetry is what
 makes "local or cloud, same call" possible without an abstraction layer.
 
 The unit of work is a **message list**, not a prompt string. A single prompt is
@@ -23,6 +24,7 @@ from typing import AsyncIterator, Iterable
 
 import httpx
 
+from . import local
 from .config import Config
 from .types import Completion, Usage
 
@@ -103,6 +105,8 @@ Messages = list[dict]
 
 def _route(model: str, config: Config) -> tuple[str, str, dict]:
     """(url, wire_model, headers) for a model id."""
+    if local.is_server_model(model):
+        return local.route(model, config)
     if model.startswith(OLLAMA_PREFIX):
         return (
             f"{config.ollama_host}/v1/chat/completions",
@@ -141,6 +145,15 @@ def build_messages(
     if not out:
         raise ValueError("Nothing to send: provide `prompt` or `messages`.")
     return out
+
+
+def _no_think(model: str, config: Config) -> dict:
+    """Payload fields asking a local thinking model to answer directly."""
+    if local.is_server_model(model):
+        return local.no_think_fields(model, config)
+    if model.startswith(OLLAMA_PREFIX) and not config.ollama_thinking:
+        return {"reasoning_effort": "none"}
+    return {}
 
 
 def _raise_for_body(data: dict, model: str) -> None:
@@ -202,7 +215,7 @@ def complete(
         )
 
     url, wire_model, headers = _route(model, config)
-    is_local = model.startswith(OLLAMA_PREFIX)
+    is_local = local.is_local(model)
     payload = {
         "model": wire_model,
         "messages": messages,
@@ -215,8 +228,7 @@ def complete(
         # json_schema, and enforce it at decode time. That is strictly better
         # than asking a model nicely and parsing whatever comes back.
         payload["response_format"] = response_format
-    if is_local and not config.ollama_thinking:
-        payload["reasoning_effort"] = "none"
+    payload.update(_no_think(model, config))
     if web and not is_local:
         payload["plugins"] = [{"id": WEB_PLUGIN_ID, "max_results": web_results}]
     elif web and is_local:
@@ -262,6 +274,13 @@ def complete(
                 logger.warning(f"{model} → {status}, retrying in {wait}s")
                 time.sleep(wait)
                 continue
+            if local.is_server_model(model) and local.refused_extras(model, payload, status):
+                # A strict server rejected the no-think fields. Once more
+                # without them; it is remembered for later calls.
+                return complete(messages, model, config, max_tokens=max_tokens,
+                                temperature=temperature, web=web, web_results=web_results,
+                                retry_on_throttle=retry_on_throttle,
+                                response_format=response_format)
             raise
     raise AssertionError("unreachable")  # loop always returns or raises
 
@@ -292,14 +311,14 @@ async def stream(
         return
 
     url, wire_model, headers = _route(model, config)
-    is_local = model.startswith(OLLAMA_PREFIX)
+    is_local = local.is_local(model)
     payload = {
         "model": wire_model,
         "messages": messages,
         "temperature": temperature,
         "max_tokens": max_tokens,
         "stream": True,
-        **({"reasoning_effort": "none"} if is_local and not config.ollama_thinking else {}),
+        **_no_think(model, config),
         # OpenRouter only reports usage on a streamed response if asked.
         "stream_options": {"include_usage": True},
     }
@@ -344,6 +363,14 @@ async def stream(
                     logger.warning(f"{model} → HTTP {status}, retrying stream in {wait}s")
                     await asyncio.sleep(wait)
                     continue
+                if not emitted and local.is_server_model(model) \
+                        and local.refused_extras(model, payload, status):
+                    # A strict server rejected the no-think fields; it is
+                    # remembered, so starting over sends without them.
+                    async for event in stream(messages, model, config, max_tokens=max_tokens,
+                                              temperature=temperature, client=client):
+                        yield event
+                    return
                 raise
     finally:
         if owns_client:

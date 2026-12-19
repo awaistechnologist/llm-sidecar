@@ -3,6 +3,7 @@
 Every provider limits you differently, and none of them in the same unit:
 
   ollama        runs on this machine; no allowance at all
+  local/<name>  a local server (oMLX, LM Studio…); the same
   openrouter    prepaid credit, an optional cap per key, and a daily count
                 of free-model requests. Its /key endpoint reports all three
                 for an ordinary key.
@@ -321,6 +322,28 @@ def _ollama_entry(config: Config) -> dict:
     return entry
 
 
+def _local_server_entries(config: Config) -> list[dict]:
+    """One entry per declared local server (oMLX, LM Studio…). Like Ollama
+    there is no allowance; what is worth knowing is whether it is running."""
+    from . import local
+
+    entries = []
+    for s in local.status(config):
+        where = "this machine" if s["on_this_machine"] else s["url"]
+        entry = {"provider": f"local/{s['name']}", "label": f"{s['name']} (local server)",
+                 "kind": "local", "source": "live", "as_of": time.time()}
+        if not s["running"]:
+            entry.update(state="off", summary=f"Not running at {s['url']}.")
+        elif not s["models"]:
+            entry.update(state="unknown", summary="Running, but it lists no chat models.")
+        else:
+            held = f", {s['loaded']} in memory" if s["loaded"] else ""
+            entry.update(state="ok",
+                         summary=f"{s['models']} models on {where}{held} · no allowance")
+        entries.append(entry)
+    return entries
+
+
 # ── the report ───────────────────────────────────────────────────────────
 
 
@@ -328,6 +351,10 @@ def report(config: Config, refresh: bool = False) -> dict:
     """Every provider's allowance. `refresh` re-reads OpenRouter now and
     spends one minimal claude/ call to update the subscription windows."""
     entries = [_ollama_entry(config)]
+    try:
+        entries += _local_server_entries(config)
+    except Exception as ex:
+        logger.warning(f"local server check failed: {ex}")
     for build in (lambda: _openrouter_entry(config, refresh),
                   lambda: _claude_subscription(config, refresh),
                   lambda: _claude_api_entry(config)):

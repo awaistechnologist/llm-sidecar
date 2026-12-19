@@ -36,6 +36,7 @@ from . import (
     config as config_mod,
     hardware,
     ledger,
+    local,
     ops,
     picker,
     verify as verify_mod,
@@ -56,7 +57,7 @@ from .types import (
 
 logger = logging.getLogger("llm_sidecar")
 
-__version__ = "0.13.0"
+__version__ = "0.14.0"
 
 __all__ = [
     "Sidecar",
@@ -475,11 +476,12 @@ class Sidecar:
     # ── introspection ─────────────────────────────────────────────────────
 
     def models(self, refresh: bool = False) -> list[ModelInfo]:
-        """Every model we could route to — cloud catalogue, local Ollama, and
-        the claude/ aliases when that provider is on."""
+        """Every model we could route to — cloud catalogue, local Ollama,
+        the local servers, and the claude/ aliases when that provider is on."""
         return (
             catalogue.openrouter_models(self.config, force_refresh=refresh)
             + catalogue.ollama_models(self.config)
+            + local.models(self.config)
             + claude_cli.models(self.config)
             + claude_api.models(self.config)
         )
@@ -499,7 +501,8 @@ class Sidecar:
         return accounts.report(self.config, refresh=refresh)
 
     def local_models(self, context_tokens: int = 8000) -> list[dict]:
-        """Installed Ollama models scored against this machine's memory."""
+        """Installed local models (Ollama, and local servers) scored against
+        this machine's memory."""
         return hardware.advise(self.config, context_tokens)
 
     def usage(self, days: int | None = None) -> dict:
@@ -515,7 +518,7 @@ class Sidecar:
         except Exception as e:
             provider = f"unavailable ({e})"
 
-        local = self.local_models()
+        installed = self.local_models()
         return {
             "version": __version__,
             "cloud_configured": self.config.has_cloud,
@@ -539,8 +542,9 @@ class Sidecar:
             "hardware": hardware.probe(),
             "local_models": [
                 {"id": m["id"], "verdict": m["verdict"], "size_gib": m["size_gib"]}
-                for m in local
+                for m in installed
             ],
+            "local_servers": local.status(self.config),
             "resolved_tiers": self.resolved,
             # Explicit pins, as distinct from what auto-resolution landed on.
             "pinned_tiers": dict(self.config.models),

@@ -13,6 +13,49 @@ aimed at whoever reported it. State what changed, what now breaks, and what
 to do instead. Anything that does not demand a change belongs in Added,
 Fixed or Changed.
 
+## [0.14.0] — 2026-12-19
+
+### Added
+- **Local servers that speak the OpenAI API: oMLX, mlx-lm, mlx-vlm, LM
+  Studio, llama.cpp.** Ollama was the only local runtime. `llm-sidecar local
+  add NAME URL` declares another; its models are `local/<name>/<model>` and
+  are treated like Ollama's everywhere: free and unbilled, first in line
+  without a cloud key, ranked into tiers together with Ollama's, scored
+  against memory by `llm-sidecar models`, listed by the daemon and the
+  dashboard, usable as a locked tier. `local detect` reports what answers on
+  the usual ports; nothing is routed to a server that was not added.
+  `LLM_SIDECAR_LOCAL_SERVERS=name=url,…` does the same from the environment.
+- **Embeddings from a local server** (`/v1/embeddings`). An embedding model
+  there is found the way Ollama's are, with the same task prefixes.
+- **`llm-sidecar code --model local/<server>/<model>`**: the coding agent on
+  a model served by oMLX or another local server, with no Ollama installed.
+  `--no-thinking` / `code_thinking: false` asks the model not to reason
+  before each step.
+- The image engine and `code` ask a local server to unload its models when
+  memory is short, where the server can (oMLX).
+
+### Changed
+- **Local models are probed one at a time.** A probe makes the runtime load
+  the model; three at once loaded three, and on a machine that holds one
+  each evicted the last. Cloud models are still probed three at a time.
+- **`fast` ranks local models by the work done per token, not file size.** A
+  model whose name gives its active parameters (`35B-A3B`) counts as that
+  for the fast tier: measured, it writes five times as fast as a dense 27B
+  that is smaller on disk. Other tiers still take the largest.
+- A local server's sizes are its own estimates until a model is loaded, and
+  a server that lists ids only has them worked out from the name. Both are
+  marked `~` in `llm-sidecar models` and `local`.
+
+### Tested
+- Live on an M3 Max, 36 GB, against oMLX 0.8.7 (Qwen4-35B-A3B and
+  Qwen3.8-27B, both 4-bit) and mlx-vlm 0.8.5 (Qwen3.6-35B-A3B 4-bit):
+  completions, streaming, `response_format`, classify, extract, summarise,
+  embeddings and ranking, the daemon as an OpenAI endpoint, unload, and
+  Qwen Code 0.30.6 in its analyse-only mode finding three planted bugs.
+- **Not tested:** LM Studio, llama.cpp, vLLM and EXO (the code assumes only
+  `/v1/models` and `/v1/chat/completions`); Qwen Code editing files and
+  running commands on a served model; `--no-thinking` with Ollama.
+
 ## [0.13.0] — 2026-12-18
 
 ### Added

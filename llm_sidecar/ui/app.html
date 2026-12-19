@@ -560,6 +560,8 @@ const pretty = (id) => {
   if (id.startsWith("claude/")) return "Claude " + id.slice(7).replace(/^./, (c) => c.toUpperCase());
   if (id.startsWith("claude-api/")) return "Claude " + id.slice(11).replace(/^./, (c) => c.toUpperCase());
   if (id.startsWith("ollama/")) return id.slice(7).replace(/:latest$/, "");
+  // local/<server>/<model>: the model, without a Hugging Face owner.
+  if (id.startsWith("local/")) return id.split("/").slice(2).join("/").replace(/^.*(\/|--)/, "");
   return id.split("/").pop().replace(/:free$/, "");
 };
 function engineLabel(e = settings.engine) {
@@ -597,7 +599,9 @@ function engineSheet() {
   const local = engines?.local || [];
   if (local.length) {
     h += `<h3>On your Mac · private, free</h3>`;
-    for (const m of local) h += opt(ICON.mac, "", pretty(m), "Ollama · never leaves the Mac", e.kind === "local" && e.model === m, { kind: "local", model: m });
+    // A local server is named, and not promised to be this Mac: it can be
+    // another machine on the network.
+    for (const m of local) h += opt(ICON.mac, "", pretty(m), m.startsWith("local/") ? m.split("/")[1] + " · local server" : "Ollama · never leaves the Mac", e.kind === "local" && e.model === m, { kind: "local", model: m });
   }
   const claude = engines?.claude || [];
   if (claude.length) {
@@ -748,6 +752,7 @@ function receiptHTML(meta = {}) {
   let tag;
   if (id.startsWith("claude/")) tag = `<span class="tag sub">subscription</span>`;
   else if (id.startsWith("claude-api/")) tag = `<span class="tag cloud">${meta.cost ? "$" + meta.cost.toFixed(4) + " of credit" : "API credit"}</span>`;
+  else if (id.startsWith("local/")) tag = `<span class="tag">${esc(id.split("/")[1])} · local</span>`;
   else if (meta.local || id.startsWith("ollama/")) tag = `<span class="tag">on your Mac</span>`;
   else tag = `<span class="tag cloud">${meta.cost ? "$" + meta.cost.toFixed(meta.cost < 0.01 ? 4 : 3) : "free"}</span>`;
   const bits = [esc(pretty(id)), tag];
@@ -1177,7 +1182,7 @@ async function runAnswer(question) {
     await withBusy("web", async (signal) => {
       const a = await postJSON("/v1/answer", { question }, signal);
       Object.assign(ai, { kind: "answer", text: a.text, grounded: a.grounded, sources: a.sources || [], caveat: a.caveat || "",
-        meta: { model: a.model, seconds: (performance.now() - t0) / 1000, local: (a.model || "").startsWith("ollama/") } });
+        meta: { model: a.model, seconds: (performance.now() - t0) / 1000, local: /^(ollama|local)\//.test(a.model || "") } });
       if (settings.speakReplies) speak(a.text);
     });
   } finally { clearInterval(tick); }

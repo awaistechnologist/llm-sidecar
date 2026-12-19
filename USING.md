@@ -39,6 +39,7 @@ You almost never need a real model id.
 | `free` / `cheap` / `best` | pick by what it may cost |
 | `claude/sonnet`, `claude/opus`, `claude/haiku` | the Claude subscription on this machine |
 | `ollama/llama3.1:latest` | a specific local model |
+| `local/omlx/<model>` | a model on a local server you added (`llm-sidecar local`) |
 | anything else (`gpt-4o`, …) | ignored; routed by the default |
 
 That last row is the point: an app hardcoded to `gpt-4o` gets a working model
