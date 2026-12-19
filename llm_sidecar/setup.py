@@ -536,6 +536,9 @@ def step_next(ui: UI, cfg: Config, working: bool) -> None:
         ui.out("  claude mcp add llm-sidecar -- llm-sidecar mcp          # Claude Code")
     else:
         ui.out('  MCP clients: {"mcpServers": {"llm-sidecar": {"command": "llm-sidecar", "args": ["mcp"]}}}')
+    if working:
+        ui.out("  llm-sidecar bench                                       # how fast your models are here")
+    ui.out("  llm-sidecar pull                                        # more models that fit this machine")
     ui.out("  llm-sidecar doctor                                      # check all of this again")
     if ui.later:
         ui.head("Not set up; run any of these when you want them" if ui.mode == "check"
