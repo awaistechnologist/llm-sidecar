@@ -75,19 +75,29 @@ def cacheable(temperature: float) -> bool:
     return temperature <= 0.0
 
 
+def _completion_key(messages, model, max_tokens, temperature, shape) -> str:
+    # `shape` is whatever else decides the answer: the response format, a
+    # stop sequence. It was missing, so the same question asked for JSON
+    # and then for prose got the JSON back both times. Left out of the key
+    # when empty, which keeps every entry written before it valid.
+    parts = ("completion", messages, model, max_tokens, temperature)
+    return _key(*parts, shape) if shape else _key(*parts)
+
+
 def get_completion(config: Config, messages: list[dict], model: str,
-                   max_tokens: int, temperature: float) -> dict | None:
+                   max_tokens: int, temperature: float, shape: dict | None = None) -> dict | None:
     if not config.cache_enabled or not cacheable(temperature):
         return None
-    k = _key("completion", messages, model, max_tokens, temperature)
+    k = _completion_key(messages, model, max_tokens, temperature, shape)
     return _read(_COMPLETIONS / f"{k}.json", config.cache_ttl_seconds)
 
 
 def put_completion(config: Config, messages: list[dict], model: str,
-                   max_tokens: int, temperature: float, value: dict) -> None:
+                   max_tokens: int, temperature: float, value: dict,
+                   shape: dict | None = None) -> None:
     if not config.cache_enabled or not cacheable(temperature):
         return
-    k = _key("completion", messages, model, max_tokens, temperature)
+    k = _completion_key(messages, model, max_tokens, temperature, shape)
     _write(_COMPLETIONS / f"{k}.json", value)
     _maybe_evict(config)
 

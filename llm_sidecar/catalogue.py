@@ -77,7 +77,11 @@ def _parse(raw: list[dict]) -> list[ModelInfo]:
         if not mid:
             continue
         pricing = m.get("pricing") or {}
+        # OpenRouter lists what each model accepts. One with no such list
+        # is given the benefit of the doubt.
+        accepted = m.get("supported_parameters")
         out.append(ModelInfo(
+            tools="tools" in accepted if isinstance(accepted, list) else True,
             id=mid,
             name=m.get("name") or mid,
             context_length=int(m.get("context_length") or 0),

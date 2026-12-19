@@ -234,6 +234,14 @@ $ curl -s localhost:4001/v1/chat/completions -d '{"model":"gpt-4o", ...}'
  "x_sidecar": {"cost_usd": 0.0, "local": false, "cached": false}}
 ```
 
+**Agents work through it.** `tools`, `tool_choice`, tool-call and tool-result
+messages, image parts, `stop`, `seed` and the sampling fields are passed to
+the model, and its tool calls come back in the standard shape, streamed or
+not. A coding agent (Qwen Code, opencode, Cline, Aider, Continue) can use
+`http://localhost:4001/v1` as its endpoint; a request that carries tools is
+only auto-routed to models that accept them. `claude/` models are the
+exception: they are reached as plain text and refuse a request with tools.
+
 Beyond the standard surface: `/v1/answer`, `/v1/verify`, `/ops/*` for each
 capability, `/status`, `/usage`, `/resolve-preview`, `/config/*`. Swagger at
 `/docs`.

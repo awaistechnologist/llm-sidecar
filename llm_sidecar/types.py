@@ -37,6 +37,13 @@ class Completion:
     # Populated when OpenRouter's web plugin retrieved alongside the
     # completion: [{title, url, content}].
     citations: list[dict] = field(default_factory=list)
+    # What the model asked to have run, in the OpenAI shape, when the request
+    # offered it tools. `text` is often empty then.
+    tool_calls: list[dict] = field(default_factory=list)
+    # stop | length | tool_calls | content_filter, as the provider said.
+    finish_reason: str = "stop"
+    # A thinking model's reasoning, when the provider returns it separately.
+    reasoning: str = ""
 
     @property
     def is_local(self) -> bool:
@@ -54,6 +61,9 @@ class ModelInfo:
     completion_price_per_million: float = 0.0
     # On-disk size, for local models only. Cloud entries leave it at zero.
     size_bytes: int = 0
+    # Whether it accepts tool definitions. The catalogue says for cloud
+    # models; a local one is assumed to until a benchmark shows otherwise.
+    tools: bool = True
 
     @property
     def is_free(self) -> bool:

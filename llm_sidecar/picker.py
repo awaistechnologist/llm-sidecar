@@ -138,8 +138,13 @@ def _work_per_token(m: ModelInfo) -> float:
     return float(m.size_bytes)
 
 
-def candidates(config: Config, budget: str, tier: str | None = None) -> list[str]:
+def candidates(config: Config, budget: str, tier: str | None = None,
+               tools: bool = False) -> list[str]:
     """Ordered candidate model ids for a budget.
+
+    `tools=True` is a request that carries tool definitions: models known
+    not to accept them are left out, since they would answer the probe and
+    then refuse the real call.
 
     Sorted by model family first (see PREFERRED_FAMILIES), then by whatever
     matters for that budget — context length when everything is free, price
@@ -154,6 +159,7 @@ def candidates(config: Config, budget: str, tier: str | None = None) -> list[str
     in_budget = [
         m for m in cloud
         if _matches_budget(m, budget) and not catalogue.is_specialised(m.id)
+        and (m.tools or not tools)
     ]
 
     if budget == "free":
@@ -282,6 +288,7 @@ def pick(
     max_attempts: int = 6,
     exclude: set[str] | None = None,
     tier: str | None = None,
+    tools: bool = False,
 ) -> Pick:
     """Return the first candidate that passes a live pretest.
 
@@ -293,7 +300,8 @@ def pick(
     if budget not in BUDGETS:
         raise NoWorkingModel(f"Unknown budget: {budget!r}. Expected one of {BUDGETS}.")
 
-    cand = [c for c in candidates(config, budget, tier) if not exclude or c not in exclude]
+    cand = [c for c in candidates(config, budget, tier, tools=tools)
+            if not exclude or c not in exclude]
 
     # Without a key, cloud candidates can only fail — drop them so we don't
     # burn the attempt allowance discovering that one at a time.

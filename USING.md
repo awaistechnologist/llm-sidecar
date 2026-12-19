@@ -26,7 +26,23 @@ r = llm.chat.completions.create(
 print(r.choices[0].message.content)
 ```
 
-Streaming, `response_format`, and JSON schemas all work as usual.
+Streaming, `response_format`, and JSON schemas all work as usual. So does
+tool calling: send `tools` and read `message.tool_calls`, exactly as against
+OpenAI, then send the results back as `role: "tool"` messages.
+
+```python
+r = llm.chat.completions.create(
+    model="auto",
+    messages=[{"role": "user", "content": "What's the weather in Lahore?"}],
+    tools=[{"type": "function", "function": {
+        "name": "get_weather",
+        "parameters": {"type": "object", "properties": {"city": {"type": "string"}}}}}],
+)
+call = r.choices[0].message.tool_calls[0]     # .function.name, .function.arguments
+```
+
+With no `max_tokens`, a reply is capped at 1000 tokens, or 8192 when the
+request carries tools. `user` and `metadata` are not forwarded to a provider.
 
 ### What to put in `model`
 

@@ -25,6 +25,16 @@ Fixed or Changed.
   dashboard, usable as a locked tier. `local detect` reports what answers on
   the usual ports; nothing is routed to a server that was not added.
   `LLM_SIDECAR_LOCAL_SERVERS=name=url,…` does the same from the environment.
+- **Tool calling through the daemon and the library.** `/v1/chat/completions`
+  kept only each message's role and text and dropped `tools`, so an agent
+  could not use the sidecar as its endpoint. Now `tools`, `tool_choice`,
+  tool-call and tool-result messages, image parts, `stop`, `seed` and the
+  sampling fields reach the model, and `tool_calls`, `finish_reason` and
+  `reasoning_content` come back, streamed or not. `max_completion_tokens`
+  is accepted. In Python: `complete(tools=[…])` returns `Completion.tool_calls`,
+  and `stream()` yields `reasoning`, `tool_calls` and `finish` events. A
+  request with tools is auto-routed only to models that accept them
+  (OpenRouter's `supported_parameters`) and is never served from the cache.
 - **`llm-sidecar setup`: a guided first run**, and `llm-sidecar doctor`, the
   same checks with no questions. It looks at the machine and asks only about
   what is missing: a runtime (it finds Ollama and local servers, starts oMLX
@@ -52,6 +62,11 @@ Fixed or Changed.
   model whose name gives its active parameters (`35B-A3B`) counts as that
   for the fast tier: measured, it writes five times as fast as a dense 27B
   that is smaller on disk. Other tiers still take the largest.
+- **The cache told apart only messages, model, limit and temperature.** The
+  same question asked with a JSON schema and then without got the cached JSON
+  both times. The response format and `stop` are now part of the key;
+  existing entries stay valid.
+- A streamed request to the daemon ignored `response_format`.
 - **A local model's size is remembered once a server has measured it.**
   Before loading, oMLX can only add up files: it estimated 34 GiB for a
   model that ran in 21, and the advisor called it too big. The measured

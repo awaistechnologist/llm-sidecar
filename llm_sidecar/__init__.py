@@ -123,23 +123,26 @@ class Sidecar:
         with self._lock:
             return {k: v[0] for k, v in self._resolved.items()}
 
-    def model_for(self, tier: str | None = None, budget: str | None = None) -> str:
+    def model_for(self, tier: str | None = None, budget: str | None = None,
+                  tools: bool = False) -> str:
         """The model id this tier resolves to — a pin if configured, else a
-        freshly verified pick."""
+        freshly verified pick. `tools` asks for one that accepts tool
+        definitions, which is resolved and remembered separately."""
         tier = tier or self.config.default_tier
         budget = budget or self.config.default_budget
         pinned = self.config.tier_model(tier)
         if pinned:
             return pinned
 
-        key = f"{tier}:{budget}"
+        key = f"{tier}:{budget}" + (":tools" if tools else "")
         with self._lock:
             hit = self._resolved.get(key)
             if hit and (time.time() - hit[1]) < self.config.resolution_ttl_seconds:
                 return hit[0]
             excluded = set(self._failed)
 
-        chosen = picker.pick(self.config, budget, exclude=excluded, tier=tier).model_id
+        chosen = picker.pick(self.config, budget, exclude=excluded, tier=tier,
+                             tools=tools).model_id
 
         with self._lock:
             # Another thread may have resolved this key while we were probing.
@@ -187,10 +190,18 @@ class Sidecar:
         web_results: int = 5,
         schema: dict | None = None,
         response_format: dict | None = None,
+        tools: list[dict] | None = None,
+        tool_choice: str | dict | None = None,
+        extra: dict | None = None,
     ) -> Completion:
         """A completion. Pass `messages` for a real conversation, or
         `prompt`/`system` for the one-shot case. Give a `model` to pin one, or
         a `tier`/`budget` to let it resolve.
+
+        `tools` offers the model functions in the OpenAI shape; what it asks
+        to call comes back in `tool_calls`, and running them is the caller's
+        job. `extra` is any other request field to pass on (stop, seed, top_p;
+        see client.REQUEST_FIELDS).
 
         On a hard failure from an auto-picked model we rotate to a different
         verified model and try once more — the client has already exhausted
@@ -202,9 +213,15 @@ class Sidecar:
         if response_format is None and schema:
             response_format = _json_schema(schema)
 
-        chosen = model or self.model_for(tier, budget)
+        extra = client.request_extras({"tools": tools, "tool_choice": tool_choice,
+                                       **(extra or {})})
+        wants_tools = bool(extra.get("tools"))
+        chosen = model or self.model_for(tier, budget, tools=wants_tools)
         # Web-retrieving calls are never cached: the whole reason to pay for
         # retrieval is that the answer might have changed since last time.
+        #
+        # Nor is a call that offers tools. Its answer is an instruction to
+        # do something, and the caller expects each one to be fresh.
         #
         # Neither are claude/ calls. The cache's contract is that it only
         # stores deterministic requests, which it decides from temperature —
@@ -212,8 +229,9 @@ class Sidecar:
         # there what it means everywhere else. Storing those under a
         # "deterministic" key would also keep serving answers after a
         # subscription expired, hiding the one error the user must see.
-        cacheable = not web and not _is_claude(chosen)
-        hit = (cache.get_completion(self.config, msgs, chosen, max_tokens, temperature)
+        cacheable = not web and not _is_claude(chosen) and not wants_tools
+        shape = {**extra, **({"response_format": response_format} if response_format else {})}
+        hit = (cache.get_completion(self.config, msgs, chosen, max_tokens, temperature, shape)
                if cacheable else None)
         if hit is not None:
             done = Completion(
@@ -227,7 +245,7 @@ class Sidecar:
             done = client.complete(
                 msgs, chosen, self.config, max_tokens=max_tokens,
                 temperature=temperature, web=web, web_results=web_results,
-                response_format=response_format,
+                response_format=response_format, extra=extra,
                 # An explicitly named model is the only one we can't replace.
                 retry_on_throttle=bool(model),
             )
@@ -235,10 +253,10 @@ class Sidecar:
             if model:  # explicitly pinned — the caller meant that model
                 raise
             self._rotate(chosen)
-            fallback = self.model_for(tier, budget)
+            fallback = self.model_for(tier, budget, tools=wants_tools)
             done = client.complete(msgs, fallback, self.config, max_tokens=max_tokens,
                                    temperature=temperature, web=web, web_results=web_results,
-                                   response_format=response_format)
+                                   response_format=response_format, extra=extra)
 
         if not cacheable:
             self._record(done, operation)
@@ -246,7 +264,7 @@ class Sidecar:
 
         cache.put_completion(self.config, msgs, done.model, max_tokens, temperature, {
             "text": done.text, "model": done.model, "usage": done.usage.__dict__,
-        })
+        }, shape)
         self._record(done, operation)
         return done
 
@@ -262,8 +280,14 @@ class Sidecar:
         max_tokens: int = 1000,
         temperature: float = 0.7,
         operation: str = "stream",
+        response_format: dict | None = None,
+        tools: list[dict] | None = None,
+        tool_choice: str | dict | None = None,
+        extra: dict | None = None,
     ) -> AsyncIterator[dict]:
-        """Token stream. Yields {"type": "token"|"usage", ...}.
+        """Token stream. Yields {"type": "token"|"usage", ...}, and for a
+        model that thinks or calls tools, "reasoning", "tool_calls" and
+        "finish" events as well (see client.stream).
 
         Wraps the client generator rather than returning it directly so the
         call still lands in the ledger. It didn't before, which meant every
@@ -274,7 +298,9 @@ class Sidecar:
         stored tokens is a different feature, and a cache hit here would have
         to fake the timing to look like a stream."""
         msgs = client.build_messages(prompt, system, messages)
-        chosen = model or self.model_for(tier, budget)
+        extra = client.request_extras({"tools": tools, "tool_choice": tool_choice,
+                                       **(extra or {})})
+        chosen = model or self.model_for(tier, budget, tools=bool(extra.get("tools")))
 
         started = time.time()
         usage: Usage | None = None
@@ -282,6 +308,7 @@ class Sidecar:
             async for event in client.stream(
                 msgs, chosen, self.config,
                 max_tokens=max_tokens, temperature=temperature,
+                response_format=response_format, extra=extra,
             ):
                 if event["type"] == "usage":
                     usage = event["usage"]

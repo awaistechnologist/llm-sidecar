@@ -26,7 +26,7 @@ import httpx
 
 from . import local
 from .config import Config
-from .types import Completion, Usage
+from .types import Completion, SidecarError, Usage
 
 logger = logging.getLogger("llm_sidecar.client")
 
@@ -102,6 +102,37 @@ def _retry_delay(response, fallback: float) -> float:
 
 Messages = list[dict]
 
+# What a message keeps on its way to a provider. Everything an agent's
+# conversation needs: the assistant's tool calls, and the results sent back.
+MESSAGE_KEYS = ("role", "content", "name", "tool_calls", "tool_call_id")
+
+# Request fields passed to the provider as given. A list and not "whatever
+# arrived": `user`, `metadata` and `store` identify the caller and have no
+# business leaving the machine, and a strict local server answers 400 to a
+# field it has never heard of.
+REQUEST_FIELDS = (
+    "tools", "tool_choice", "parallel_tool_calls",
+    "stop", "seed", "top_p", "top_k", "min_p",
+    "presence_penalty", "frequency_penalty", "repetition_penalty",
+    "logprobs", "top_logprobs",
+    "reasoning_effort", "enable_thinking", "chat_template_kwargs",
+)
+
+
+def request_extras(fields: dict | None) -> dict:
+    """The fields of an incoming request that go to the provider untouched."""
+    return {k: v for k, v in (fields or {}).items() if k in REQUEST_FIELDS and v is not None}
+
+
+def _text_only(model: str, messages: Messages, extra: dict | None) -> None:
+    """claude/ and claude-api/ are sent a transcript, and it holds text."""
+    if (extra or {}).get("tools") or any(
+            m.get("tool_calls") or m.get("role") == "tool" or not isinstance(m.get("content"), str)
+            for m in messages):
+        raise SidecarError(
+            f"{model} cannot be given tools or images through llm-sidecar: Claude is reached "
+            "as plain text here. Use a local or OpenRouter model for an agent.")
+
 
 def _route(model: str, config: Config) -> tuple[str, str, dict]:
     """(url, wire_model, headers) for a model id."""
@@ -138,8 +169,13 @@ def build_messages(
     out: Messages = []
     if system:
         out.append({"role": "system", "content": system})
-    if messages:
-        out.extend({"role": m["role"], "content": m.get("content", "")} for m in messages)
+    for m in messages or ():
+        row = {k: m[k] for k in MESSAGE_KEYS if m.get(k) is not None}
+        if "content" not in row:
+            # An assistant turn that only calls tools has null content, and
+            # that is how it must go back; anything else gets an empty string.
+            row["content"] = None if row.get("tool_calls") else ""
+        out.append(row)
     if prompt is not None:
         out.append({"role": "user", "content": prompt})
     if not out:
@@ -147,13 +183,25 @@ def build_messages(
     return out
 
 
-def _no_think(model: str, config: Config) -> dict:
-    """Payload fields asking a local thinking model to answer directly."""
+def _no_think(model: str, config: Config, extra: dict | None = None) -> dict:
+    """Payload fields asking a local thinking model to answer directly.
+    None when the caller has said what it wants: its word is the later one."""
+    if extra and any(k in extra for k in local.NO_THINK):
+        return {}
     if local.is_server_model(model):
         return local.no_think_fields(model, config)
     if model.startswith(OLLAMA_PREFIX) and not config.ollama_thinking:
         return {"reasoning_effort": "none"}
     return {}
+
+
+def _plain(extra: dict | None) -> dict | None:
+    """`extra` for the retry after a strict server refused the no-think
+    fields: the caller's own copies of them have to go too, or the retry is
+    refused for the same reason and retried for ever."""
+    if not extra:
+        return extra
+    return {k: v for k, v in extra.items() if k not in local.NO_THINK}
 
 
 def _raise_for_body(data: dict, model: str) -> None:
@@ -187,13 +235,19 @@ def complete(
     web_results: int = DEFAULT_WEB_RESULTS,
     retry_on_throttle: bool = True,
     response_format: dict | None = None,
+    extra: dict | None = None,
 ) -> Completion:
     """One blocking completion, retrying transient throttling with backoff.
+
+    `extra` is request fields for the provider as they are (see
+    REQUEST_FIELDS): tools, stop sequences, sampling.
 
     `web=True` asks OpenRouter to search and answer in one call. Ignored for
     Ollama, which has no such facility — silently, because the sensible
     fallback for a local model is simply to answer without it, and raising
     would make `web=True` unusable as a default."""
+    if model.startswith((CLAUDE_PREFIX, CLAUDE_API_PREFIX)):
+        _text_only(model, messages, extra)
     if model.startswith(CLAUDE_PREFIX):
         from . import claude_cli
         if web:
@@ -228,7 +282,8 @@ def complete(
         # json_schema, and enforce it at decode time. That is strictly better
         # than asking a model nicely and parsing whatever comes back.
         payload["response_format"] = response_format
-    payload.update(_no_think(model, config))
+    payload.update(_no_think(model, config, extra))
+    payload.update(extra or {})
     if web and not is_local:
         payload["plugins"] = [{"id": WEB_PLUGIN_ID, "max_results": web_results}]
     elif web and is_local:
@@ -262,6 +317,9 @@ def complete(
                 usage=_usage_from(data.get("usage") or {}, is_local),
                 latency_s=round(time.time() - started, 3),
                 citations=_citations_from(message),
+                tool_calls=message.get("tool_calls") or [],
+                finish_reason=choice.get("finish_reason") or "stop",
+                reasoning=message.get("reasoning_content") or message.get("reasoning") or "",
             )
         except (httpx.HTTPStatusError, UpstreamError) as e:
             if isinstance(e, UpstreamError):
@@ -280,7 +338,7 @@ def complete(
                 return complete(messages, model, config, max_tokens=max_tokens,
                                 temperature=temperature, web=web, web_results=web_results,
                                 retry_on_throttle=retry_on_throttle,
-                                response_format=response_format)
+                                response_format=response_format, extra=_plain(extra))
             raise
     raise AssertionError("unreachable")  # loop always returns or raises
 
@@ -292,11 +350,19 @@ async def stream(
     max_tokens: int = 1000,
     temperature: float = 0.7,
     client: httpx.AsyncClient | None = None,
+    response_format: dict | None = None,
+    extra: dict | None = None,
 ) -> AsyncIterator[dict]:
     """Yield {"type": "token", "text": ...} then a final {"type": "usage", ...}.
 
+    Between them, when the model produces them: {"type": "reasoning", "text"},
+    {"type": "tool_calls", "delta": [...]} (the provider's own fragments,
+    which the consumer joins by index) and {"type": "finish", "reason"}.
+
     Retries only before the first token — once tokens are out the door the
     consumer has already seen them, and a retry would duplicate the prefix."""
+    if model.startswith((CLAUDE_PREFIX, CLAUDE_API_PREFIX)):
+        _text_only(model, messages, extra)
     if model.startswith(CLAUDE_PREFIX):
         from . import claude_cli
         async for event in claude_cli.stream(
@@ -318,10 +384,13 @@ async def stream(
         "temperature": temperature,
         "max_tokens": max_tokens,
         "stream": True,
-        **_no_think(model, config),
+        **_no_think(model, config, extra),
+        **(extra or {}),
         # OpenRouter only reports usage on a streamed response if asked.
         "stream_options": {"include_usage": True},
     }
+    if response_format:
+        payload["response_format"] = response_format
 
     owns_client = client is None
     client = client or httpx.AsyncClient(timeout=config.request_timeout)
@@ -346,10 +415,19 @@ async def stream(
 
                         choices = data.get("choices") or []
                         if choices:
-                            delta = (choices[0].get("delta") or {}).get("content")
-                            if delta:
+                            delta = choices[0].get("delta") or {}
+                            thought = delta.get("reasoning_content") or delta.get("reasoning")
+                            if thought:
                                 emitted = True
-                                yield {"type": "token", "text": delta}
+                                yield {"type": "reasoning", "text": thought}
+                            if delta.get("content"):
+                                emitted = True
+                                yield {"type": "token", "text": delta["content"]}
+                            if delta.get("tool_calls"):
+                                emitted = True
+                                yield {"type": "tool_calls", "delta": delta["tool_calls"]}
+                            if choices[0].get("finish_reason"):
+                                yield {"type": "finish", "reason": choices[0]["finish_reason"]}
                         if data.get("usage"):
                             yield {
                                 "type": "usage",
@@ -368,7 +446,9 @@ async def stream(
                     # A strict server rejected the no-think fields; it is
                     # remembered, so starting over sends without them.
                     async for event in stream(messages, model, config, max_tokens=max_tokens,
-                                              temperature=temperature, client=client):
+                                              temperature=temperature, client=client,
+                                              response_format=response_format,
+                                              extra=_plain(extra)):
                         yield event
                     return
                 raise
