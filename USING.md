@@ -26,7 +26,23 @@ r = llm.chat.completions.create(
 print(r.choices[0].message.content)
 ```
 
-Streaming, `response_format`, and JSON schemas all work as usual.
+Streaming, `response_format`, and JSON schemas all work as usual. So does
+tool calling: send `tools` and read `message.tool_calls`, exactly as against
+OpenAI, then send the results back as `role: "tool"` messages.
+
+```python
+r = llm.chat.completions.create(
+    model="auto",
+    messages=[{"role": "user", "content": "What's the weather in Lahore?"}],
+    tools=[{"type": "function", "function": {
+        "name": "get_weather",
+        "parameters": {"type": "object", "properties": {"city": {"type": "string"}}}}}],
+)
+call = r.choices[0].message.tool_calls[0]     # .function.name, .function.arguments
+```
+
+With no `max_tokens`, a reply is capped at 1000 tokens, or 8192 when the
+request carries tools. `user` and `metadata` are not forwarded to a provider.
 
 ### What to put in `model`
 
@@ -39,6 +55,7 @@ You almost never need a real model id.
 | `free` / `cheap` / `best` | pick by what it may cost |
 | `claude/sonnet`, `claude/opus`, `claude/haiku` | the Claude subscription on this machine |
 | `ollama/llama3.1:latest` | a specific local model |
+| `local/omlx/<model>` | a model on a local server you added (`llm-sidecar local`) |
 | anything else (`gpt-4o`, …) | ignored; routed by the default |
 
 That last row is the point: an app hardcoded to `gpt-4o` gets a working model

@@ -47,17 +47,29 @@ brew install pipx
 pipx ensurepath
 exec $SHELL
 pipx install llm-sidecar
+llm-sidecar setup
 ```
 
 On Linux use `apt install pipx` instead of brew. That is the whole install —
 no extras to remember, every door works.
+
+`setup` is the guided first run. It looks at the machine, then asks only
+about what is missing: something to run models (it finds Ollama, oMLX, LM
+Studio and the like, or offers to install Ollama), a model that fits your
+memory, an embedding model, an optional OpenRouter key or Claude
+subscription, better search, the coding agent, and whether to start at
+login. Every download or install is shown as the command it will run and
+needs a yes; anything you decline is listed at the end to run later. It
+finishes with one real call, so you know it works. `llm-sidecar doctor` runs
+the same checks with no questions, and `setup --yes` takes the defaults.
 
 The third line matters: `pipx ensurepath` edits your shell config, and cannot
 change a shell that is already running. `exec $SHELL` reloads it. Without that
 you get `command not found: llm-sidecar` even though the install succeeded.
 
 Add an OpenRouter key if you want free cloud models. Without one it runs
-entirely on [Ollama](https://ollama.com).
+entirely on local models: [Ollama](https://ollama.com), or a
+[local server](#local-servers-omlx-mlx-lm-lm-studio) such as oMLX.
 
 ```bash
 llm-sidecar config key sk-or-your-key --save
@@ -222,6 +234,14 @@ $ curl -s localhost:4001/v1/chat/completions -d '{"model":"gpt-4o", ...}'
  "x_sidecar": {"cost_usd": 0.0, "local": false, "cached": false}}
 ```
 
+**Agents work through it.** `tools`, `tool_choice`, tool-call and tool-result
+messages, image parts, `stop`, `seed` and the sampling fields are passed to
+the model, and its tool calls come back in the standard shape, streamed or
+not. A coding agent (Qwen Code, opencode, Cline, Aider, Continue) can use
+`http://localhost:4001/v1` as its endpoint; a request that carries tools is
+only auto-routed to models that accept them. `claude/` models are the
+exception: they are reached as plain text and refuse a request with tools.
+
 Beyond the standard surface: `/v1/answer`, `/v1/verify`, `/ops/*` for each
 capability, `/status`, `/usage`, `/resolve-preview`, `/config/*`. Swagger at
 `/docs`.
@@ -317,8 +337,8 @@ Four checks, first match wins.
 
      budget picks the candidate pool
      ┌──────────────────────────────────────────────┐
-     │ free + key     free cloud models, Ollama next│
-     │ free + no key  Ollama only                   │
+     │ free + key     free cloud models, local next │
+     │ free + no key  local models only             │
      │ cheap          paid, under $1 per M tokens   │
      │ best           paid, over $5 per M tokens    │
      └──────────────────────────────────────────────┘
@@ -516,17 +536,103 @@ This matters more than it sounds, because `verify`, `summarise`, `classify`
 and `extract` all ask for the fast tier. Bulk work should not be running on
 your biggest model.
 
-**Models are yours to install.** llm-sidecar never downloads weights. It reads
-what Ollama has and scores it against your actual memory:
+"Smallest" is judged by the work done per token, not the file: a model whose
+name says only part of it is active (`Qwen3.6-35B-A3B`, 3B of 35B) counts as
+3B for `fast`. On an M3 Max that model writes 85 tokens a second and a dense
+27B writes 17, so ranking by size alone chose the slower one.
+
+**Models are yours to install.** llm-sidecar downloads weights only when you
+ask it to, with `pull` or a yes during `setup`. It reads what Ollama and your
+[local servers](#local-servers-omlx-mlx-lm-lm-studio) have and scores it
+against your actual memory:
 
 ```bash
 llm-sidecar models              # what you have, and whether it fits
-llm-sidecar models --suggest    # what to pull, given your RAM
+llm-sidecar pull                # what is worth downloading for this machine
+llm-sidecar pull qwen3.6:35b    # an Ollama tag, or a Hugging Face repo
+llm-sidecar bench               # how fast each one is here, and what it can do
+```
+
+`pull` works out where a name belongs: an Ollama tag goes through `ollama
+pull`, an MLX repo (`mlx-community/…`) into the Hugging Face cache that oMLX
+and mlx-lm read, a GGUF repo (`org/name-GGUF:Q4_K_M`) through Ollama from
+the hub. Before downloading it shows the size and the command, and stops if
+the model will not fit in memory or on the disk (`--force` overrides). After
+an MLX download it offers to restart oMLX, which only lists models at start.
+
+`bench` runs each model that fits and records its load time, the wait for
+the first token, how fast it reads a prompt and writes an answer, and whether
+it gets an exact answer, a JSON schema and a tool call right. The numbers are
+kept and used: `fast` picks by measured speed, and a request carrying tools
+skips a model that failed the tools check.
+
+```console
+$ llm-sidecar bench
+MODEL                                      LOAD   FIRST       READS     WRITES  CHECKS
+local/omlx/…Qwen4-35B-A3B-oQ4e-mtp         6.8s   0.20s  1035 tok/s   86 tok/s  answer ✓  json ✓  tools ✓
+local/omlx/…Qwen3.8-27B-4bit               6.4s   0.46s   177 tok/s   17 tok/s  answer ✓  json ✓  tools ✓
 ```
 
 `models` also shows which are loaded in memory right now. All installed models
 are usable — "loaded" just means it answers immediately instead of paying a
 cold load first, and Ollama unloads after about five idle minutes.
+
+### Local servers: oMLX, mlx-lm, LM Studio
+
+Ollama is one local runtime. On Apple Silicon the MLX ones are the other, and
+some models only run there. Anything that serves the OpenAI API on your
+machine can be added by name:
+
+```bash
+llm-sidecar local detect                           # what answers on the usual ports
+llm-sidecar local add omlx http://127.0.0.1:8000   # name it
+llm-sidecar local                                  # its models, sizes, what is loaded
+llm-sidecar local unload                           # free what the servers hold
+```
+
+Its models become `local/<name>/<model>` and are treated exactly like
+Ollama's: free, never billed, used first when there is no cloud key, ranked
+into tiers with Ollama's by size, and scored by `llm-sidecar models`. They
+work everywhere a model id does: `--model`, a locked tier, the daemon's
+`model` field, `embed_model`, `llm-sidecar code`.
+
+| | Ollama | a local server |
+|---|---|---|
+| chat, streaming, `response_format` | yes | yes |
+| asked not to think | `reasoning_effort` | every spelling at once (below) |
+| embeddings | `/api/embed` | `/v1/embeddings` |
+| size and what is loaded | always | oMLX reports both; elsewhere the size is estimated from the name and marked `~` |
+| unloaded to make room for images or `code` | yes | oMLX and EXO (the two with a way to ask) |
+
+**EXO** is added the same way (`llm-sidecar local add exo
+http://127.0.0.1:52415`) and treated as a cluster. Only what it has
+downloaded is listed, not its whole catalogue. EXO answers for a model only
+once it has an instance of it, so the first call to a model places one and
+waits; `local unload` deletes it again, and until then it holds its memory.
+Whether a model fits is EXO's answer for every machine it has, not a
+measure of this one. EXO does not enforce a JSON schema, so `extract` and
+`response_format` there depend on the model following the prompt.
+
+Three things it does that a plain OpenAI client would not:
+
+- **A server is declared, never guessed.** `detect` reads model lists from
+  loopback ports and prints the command to add what it finds. Nothing is
+  routed to a port you did not name: a prompt sent to whatever happens to be
+  listening on 8080 is a leak.
+- **Thinking is off for the sidecar's own calls**, as it is for Ollama.
+  Servers spell that three ways (`reasoning_effort`, `enable_thinking`,
+  `chat_template_kwargs`); all are sent, since a server ignores the ones it
+  does not know. One that rejects them instead is asked again without and
+  remembered. `--thinking` on `local add` leaves a server's models thinking.
+- **Local models are probed one at a time.** A probe makes the runtime load
+  the model, and three at once on a machine that holds one meant a 21 GB
+  model was loaded, evicted for a 16 GB one, and loaded again.
+
+A server on another machine works (`llm-sidecar local add office
+http://192.168.1.20:8000`) and is still free, but it is not private to this
+one: `local add` says so, and the phone app labels those models by server
+name rather than "never leaves the Mac". `--api-key` is for a server that
+wants one; it is stored in the config file, which is owner-only.
 
 ### Default models (locking a tier)
 
@@ -622,6 +728,23 @@ focused fixes, tests and boilerplate, and well short of a frontier model on
 large multi-step changes. Qwen Code was chosen over Claude Code for this
 because its prompts are much smaller, and on a laptop reading the prompt is
 most of the wait.
+
+**On a local server instead of Ollama.** Give the model as
+`local/<server>/<model>` and the agent talks to that server; Ollama is not
+needed at all:
+
+```bash
+llm-sidecar local add omlx http://127.0.0.1:8000
+llm-sidecar code --model local/omlx/Qwen4-35B-A3B-4bit     # or set code_model
+```
+
+No copy of the model is made, because the server serves it at the context it
+was built for; the agent is told the smaller of `code_context` and the
+model's own. A server's API key reaches the agent through its environment and
+is not written to the agent's settings file. If memory is short, models held
+by Ollama and by other servers are unloaded first. `--no-thinking` (or
+`code_thinking: false`) asks the model to answer without reasoning first;
+by default that is left to the agent and the model.
 
 The sidecar's own calls to Ollama (summarise, classify, answer…) now ask
 thinking models not to think (`ollama_thinking: false`). A thinking model
@@ -801,6 +924,7 @@ keyword arguments to `Sidecar(...)`.
 |---|---|---|
 | `OPENROUTER_API_KEY` | — | Unset means local-only. Settable from the dashboard. |
 | `OLLAMA_HOST` | `http://localhost:11434` | Local inference endpoint |
+| `LLM_SIDECAR_LOCAL_SERVERS` | — | Other local servers, `name=url,name=url` (or `llm-sidecar local add`) |
 | `LLM_SIDECAR_BUDGET` | `free` | `free` \| `cheap` \| `best` |
 | `LLM_SIDECAR_MODEL_{FAST,BALANCED,POWERFUL}` | — | Lock a tier |
 | `LLM_SIDECAR_SEARCH_PROVIDER` | `auto` | `auto` \| `ddg` \| `searxng` |
@@ -1070,7 +1194,8 @@ an explanation rather than a stack trace.
   Ollama model — those queue server-side anyway.
 - **Embeddings are local-only.** OpenRouter proxies chat completions and
   lists no embedding models at all, so `embed`/`rank` need
-  `ollama pull nomic-embed-text`. They refuse rather than falling back to a
+  `ollama pull nomic-embed-text`, or an embedding model on a local server.
+  They refuse rather than falling back to a
   chat model, because chat-model vectors rank wrongly — measured: asked to
   rank for "python backend developer", one put "C++ embedded engineer" above
   "5 years Django and FastAPI". Pass `allow_chat_model=True` to override.
@@ -1094,6 +1219,7 @@ an explanation rather than a stack trace.
 |---|---|
 | `config.py` | `Config` dataclass, file + env loading |
 | `catalogue.py` | OpenRouter list (disk-cached), local Ollama models |
+| `local.py` | Local servers that speak the OpenAI API (oMLX, mlx-lm, LM Studio…) |
 | `picker.py` | Candidate ranking, live probing, `pick` / `pick_pool` |
 | `client.py` | `complete` / `stream`, provider routing, backoff, web plugin |
 | `answer.py` | Grounded question answering |

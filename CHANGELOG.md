@@ -13,6 +13,123 @@ aimed at whoever reported it. State what changed, what now breaks, and what
 to do instead. Anything that does not demand a change belongs in Added,
 Fixed or Changed.
 
+## [0.14.0] — 2026-12-19
+
+### Added
+- **Local servers that speak the OpenAI API: oMLX, mlx-lm, mlx-vlm, LM
+  Studio, llama.cpp.** Ollama was the only local runtime. `llm-sidecar local
+  add NAME URL` declares another; its models are `local/<name>/<model>` and
+  are treated like Ollama's everywhere: free and unbilled, first in line
+  without a cloud key, ranked into tiers together with Ollama's, scored
+  against memory by `llm-sidecar models`, listed by the daemon and the
+  dashboard, usable as a locked tier. `local detect` reports what answers on
+  the usual ports; nothing is routed to a server that was not added.
+  `LLM_SIDECAR_LOCAL_SERVERS=name=url,…` does the same from the environment.
+- **Tool calling through the daemon and the library.** `/v1/chat/completions`
+  kept only each message's role and text and dropped `tools`, so an agent
+  could not use the sidecar as its endpoint. Now `tools`, `tool_choice`,
+  tool-call and tool-result messages, image parts, `stop`, `seed` and the
+  sampling fields reach the model, and `tool_calls`, `finish_reason` and
+  `reasoning_content` come back, streamed or not. `max_completion_tokens`
+  is accepted. In Python: `complete(tools=[…])` returns `Completion.tool_calls`,
+  and `stream()` yields `reasoning`, `tool_calls` and `finish` events. A
+  request with tools is auto-routed only to models that accept them
+  (OpenRouter's `supported_parameters`) and is never served from the cache.
+- **`llm-sidecar bench`: measure the local models on this machine.** For
+  each one that fits: seconds to load, seconds to the first token, prompt
+  tokens read per second, tokens written per second, and three checks (an
+  exact answer, a JSON schema, a tool call). Results are saved and used:
+  `fast` orders local models by measured speed in place of the guess from
+  size and name, a request with tools skips a model that failed the tools
+  check, and `llm-sidecar models` shows the speed. `--quick` is load and
+  speed only; `--show` prints what is saved. A model that was not in memory
+  is unloaded again afterwards.
+- **EXO clusters.** Added like any local server (`llm-sidecar local add exo
+  http://127.0.0.1:52415`), and handled as what it is. Only the models it
+  has downloaded are listed, not its catalogue of 120. A model EXO is not
+  running is started on the first call (EXO answers 404 until it has an
+  "instance"; the sidecar places one and waits for it). Whether a model
+  fits is EXO's own answer for the whole cluster, so a model meant for two
+  machines is not called too big for one.
+- **`llm-sidecar local unload [MODEL]`** frees what a local server holds:
+  oMLX unloads the model, EXO deletes the instance.
+- **`llm-sidecar pull NAME`: download a model with the runtime that runs
+  it.** An Ollama tag goes through `ollama pull`; a Hugging Face MLX repo
+  into the Hugging Face cache (then oMLX is restarted, with a yes, since it
+  lists models only at start); a GGUF repo through Ollama from the hub. The
+  size is read from the hub or the registry first, and the download is
+  refused if it will not fit in memory or on the disk unless `--force`.
+  With no name it lists what fits this machine. Nothing downloads without a
+  yes, or `--yes` where there is no terminal.
+- **`llm-sidecar setup`: a guided first run**, and `llm-sidecar doctor`, the
+  same checks with no questions. It looks at the machine and asks only about
+  what is missing: a runtime (it finds Ollama and local servers, starts oMLX
+  if installed, or offers to install Ollama), a model that fits your memory,
+  an embedding model, an OpenRouter key or Claude subscription, SearXNG, the
+  coding agent and its model, and starting at login. Every install or
+  download is shown as a command and needs a yes; `--yes` takes the
+  defaults, which never switch on anything that spends. It ends with one
+  real call. `install.sh` runs it, and `status` points to it when there is
+  nothing to route to.
+- **Embeddings from a local server** (`/v1/embeddings`). An embedding model
+  there is found the way Ollama's are, with the same task prefixes.
+- **`llm-sidecar code --model local/<server>/<model>`**: the coding agent on
+  a model served by oMLX or another local server, with no Ollama installed.
+  `--no-thinking` / `code_thinking: false` asks the model not to reason
+  before each step.
+- The image engine and `code` ask a local server to unload its models when
+  memory is short, where the server can (oMLX).
+
+### Changed
+- **Local models are probed one at a time.** A probe makes the runtime load
+  the model; three at once loaded three, and on a machine that holds one
+  each evicted the last. Cloud models are still probed three at a time.
+- **`fast` ranks local models by the work done per token, not file size.** A
+  model whose name gives its active parameters (`35B-A3B`) counts as that
+  for the fast tier: measured, it writes five times as fast as a dense 27B
+  that is smaller on disk. Other tiers still take the largest.
+- **The cache told apart only messages, model, limit and temperature.** The
+  same question asked with a JSON schema and then without got the cached JSON
+  both times. The response format and `stop` are now part of the key;
+  existing entries stay valid.
+- A streamed request to the daemon ignored `response_format`.
+- **A local model's size is remembered once a server has measured it.**
+  Before loading, oMLX can only add up files: it estimated 34 GiB for a
+  model that ran in 21, and the advisor called it too big. The measured
+  size is kept and used afterwards.
+- A local server's sizes are its own estimates until a model is loaded, and
+  a server that lists ids only has them worked out from the name. Both are
+  marked `~` in `llm-sidecar models` and `local`.
+
+### Tested
+- Live on an M3 Max, 36 GB:
+  - **oMLX 0.8.7** (Qwen4-35B-A3B and Qwen3.8-27B, 4-bit): completions,
+    streaming, `response_format`, classify, extract, summarise, embeddings
+    and ranking, the daemon as an OpenAI endpoint, unload, `setup` and
+    `doctor`, and Qwen Code 0.30.6 fixing three planted bugs and running
+    the tests in 57 s.
+  - **mlx-vlm 0.8.5** (Qwen3.6-35B-A3B 4-bit): listing, completions,
+    streaming.
+  - **llama.cpp** (Qwen3 1.7B): listing with its own size and context,
+    completions, streaming, extract. Without the no-think fields the model
+    spent 400 tokens reasoning and answered nothing; with them, 4 tokens.
+  - **Ollama 0.40.24** beside oMLX: tiers across both, embeddings,
+    thinking off, and `code --no-thinking` (Ollama accepts all three
+    spellings).
+  - **EXO 1.0.71**, one machine (Qwen3.6-35B-A3B 4-bit): listing, an
+    instance started on the first call in 12 s, completions, streaming,
+    tool calls, extract, `bench` (84 tok/s), unload. EXO does not enforce
+    a JSON schema in `response_format`, which the benchmark's JSON check
+    reports. Two machines were not run.
+  - **Tool calling**: through the daemon to oMLX, and Qwen Code using the
+    daemon as its endpoint (three planted bugs fixed, 34 s).
+  - **`pull`**: one real 1.7 GiB MLX download with the oMLX restart; the
+    Ollama and GGUF paths against the real registry and hub up to the
+    download itself.
+- **Not tested:** LM Studio and vLLM. Tool calling against OpenRouter or
+  Ollama. `setup`'s install answers (Ollama, SearXNG, the service) were
+  exercised with stand-ins, not for real. Windows was not run at all.
+
 ## [0.13.0] — 2026-12-18
 
 ### Added

@@ -592,7 +592,7 @@ async function loadStatus() {
   } else {
     state.className = "pill warn";
     state.textContent = "no OpenRouter key — local only";
-    state.title = "Only Ollama models can be used. cheap and best budgets cannot work at all.";
+    state.title = "Only local models (Ollama, local servers) can be used. cheap and best budgets cannot work at all.";
   }
   $("cfg-budget").value = s.default_budget;
 
@@ -604,7 +604,7 @@ async function loadStatus() {
   kv($("status-kv"), [
     ["cloud key", s.cloud_configured
       ? `<span class="pill ok">set</span> <span class="muted mono">${esc(s.key_preview)}</span>`
-      : '<span class="pill warn">not set</span> <span class="muted">Ollama only</span>'],
+      : '<span class="pill warn">not set</span> <span class="muted">local models only</span>'],
     ["budget", `<span class="mono">${esc(s.default_budget)}</span>`],
     ["machine", esc(machine || "unknown")],
     ["resolved", tiers.length
@@ -644,7 +644,7 @@ async function loadModels() {
   const { models } = await api("/local-models");
   const body = $("models-body");
   if (!models.length) {
-    body.innerHTML = '<tr><td colspan="7" class="muted">No local models. Is Ollama running?</td></tr>';
+    body.innerHTML = '<tr><td colspan="7" class="muted">No local models. Is Ollama running? For oMLX, LM Studio or mlx-lm: <code>llm-sidecar local detect</code></td></tr>';
     return;
   }
   body.innerHTML = models.map((m) => {
@@ -655,8 +655,8 @@ async function loadModels() {
                           : `Lock the ${t} slot to this model, always`}">${t}</button>`;
     }).join(" ");
     return `<tr>
-      <td class="mono">${esc(m.name)}</td>
-      <td class="num">${m.size_gib.toFixed(1)}G</td>
+      <td class="mono">${esc(m.name)}${m.server ? ` <span class="muted">${esc(m.server)}</span>` : ""}</td>
+      <td class="num" title="${m.size_estimated ? "estimated" : ""}">${m.size_gib ? (m.size_estimated ? "~" : "") + m.size_gib.toFixed(1) + "G" : "?"}</td>
       <td class="num">${m.needs_gib.toFixed(1)}G</td>
       <td>${esc(m.parameter_size)}</td><td>${esc(m.quantization)}</td>
       <td><span class="pill ${VERDICT_CLASS[m.verdict] || ""}">${esc(m.verdict)}</span></td>
@@ -762,8 +762,13 @@ const PROVIDERS = [
   ["openrouter", "OpenRouter"],
 ];
 function modelGroups(data) {
-  return PROVIDERS.map(([owner, label]) => {
-    const items = data.filter((m) => m.owned_by === owner);
+  // Local servers are named by the user, so their groups are made from the
+  // data and placed after Ollama.
+  const servers = [...new Set(data.filter((m) => m.local_server).map((m) => m.owned_by))]
+    .map((name) => [name, `Local server (${name}) · free`, true]);
+  return [PROVIDERS[0], ...servers, ...PROVIDERS.slice(1)].map(([owner, label, isServer]) => {
+    // local_server is compared too: a server may be named like a provider.
+    const items = data.filter((m) => m.owned_by === owner && !!m.local_server === !!isServer);
     return items.length
       ? `<optgroup label="${esc(label)}">` +
         items.map((m) => `<option value="${esc(m.id)}">${esc(m.id)}</option>`).join("") +

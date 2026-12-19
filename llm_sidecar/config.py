@@ -29,6 +29,12 @@ class Config:
     # ── inference ─────────────────────────────────────────────────────────
     openrouter_api_key: str | None = None
     ollama_host: str = "http://localhost:11434"
+    # Other local servers that speak the OpenAI API (oMLX, mlx-lm, mlx-vlm,
+    # LM Studio, llama.cpp…), by name: {"omlx": "http://127.0.0.1:8000"}, or
+    # {"omlx": {"url": …, "api_key": …, "thinking": true}}. Their models are
+    # local/<name>/<model> and are treated like Ollama's. Declared, never
+    # discovered: see local.py for why.
+    local_servers: dict = field(default_factory=dict)
 
     # Explicit per-tier model pins. When a tier is unset, the picker resolves
     # it live against `default_budget` instead.
@@ -72,9 +78,14 @@ class Config:
 
     # ── code (llm-sidecar code: Qwen Code on a local model) ───────────────
     code_model: str = "qwen3.6:35b"
+    # Or a model on a local server: local/omlx/<model>. See code.py.
     # 64K is what coding agents need to hold a few files and the agent's own
     # instructions; Ollama's default for this model is 32K.
     code_context: int = 65536
+    # None leaves thinking to the agent and the model's own default. False
+    # asks the model to answer without it: faster, and on short tasks no
+    # less accurate. True is the same as None today.
+    code_thinking: bool | None = None
 
     # ── local model thinking ──────────────────────────────────────────────
     # Off for the sidecar's own calls to Ollama (summarise, classify,
@@ -188,7 +199,9 @@ def _from_file(path: Path) -> dict:
     try:
         with path.open(encoding="utf-8") as f:
             data = json.load(f)
-        if isinstance(data, dict) and data.get("openrouter_api_key"):
+        if isinstance(data, dict) and (data.get("openrouter_api_key") or any(
+                isinstance(v, dict) and v.get("api_key")
+                for v in (data.get("local_servers") or {}).values())):
             _restrict(path)
         return data if isinstance(data, dict) else {}
     except (json.JSONDecodeError, OSError):
@@ -218,6 +231,15 @@ def _from_env() -> dict:
         out["openrouter_api_key"] = key
     if os.getenv("OLLAMA_HOST"):
         out["ollama_host"] = os.environ["OLLAMA_HOST"]
+    if os.getenv("LLM_SIDECAR_LOCAL_SERVERS"):
+        # name=url pairs: omlx=http://127.0.0.1:8000,mlx=http://127.0.0.1:8080
+        pairs = {}
+        for part in os.environ["LLM_SIDECAR_LOCAL_SERVERS"].split(","):
+            name, sep, url = part.strip().partition("=")
+            if sep and name.strip() and url.strip():
+                pairs[name.strip()] = url.strip()
+        if pairs:
+            out["local_servers"] = pairs
     if os.getenv("LLM_SIDECAR_BUDGET"):
         out["default_budget"] = os.environ["LLM_SIDECAR_BUDGET"]
     if os.getenv("LLM_SIDECAR_SEARCH_PROVIDER"):

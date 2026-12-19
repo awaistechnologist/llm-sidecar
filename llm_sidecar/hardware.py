@@ -206,16 +206,22 @@ def loaded_models(config: Config) -> set[str]:
 
 
 def advise(config: Config, context_tokens: int = 8000) -> list[dict]:
-    """Every installed Ollama model, scored against this machine.
+    """Every installed local model (Ollama's, and those on the servers in
+    local.py), scored against this machine.
 
     Ordered best-first: usable models by descending size (bigger reasons
     better, given it fits), then the ones that don't fit."""
     import httpx
 
+    from . import local
+
     try:
         r = httpx.get(f"{config.ollama_host}/api/tags", timeout=2.0)
         raw = r.json().get("models") or [] if r.status_code == 200 else []
     except Exception:
+        raw = []
+    served = [m for m in local.models_raw(config) if m["kind"] == "chat"]
+    if not raw and not served:
         return []
 
     hw = probe()
@@ -239,6 +245,25 @@ def advise(config: Config, context_tokens: int = 8000) -> list[dict]:
             # cold load first.
             "loaded": name in loaded,
             **a,
+        })
+    for m in served:
+        rows.append({
+            "id": m["id"],
+            "name": m["name"],
+            "server": m["server"],
+            "size_gib": round(m["size_bytes"] / GIB, 1),
+            # A server that lists ids and nothing else: the size is worked
+            # out from the name (local.size_from_name) and must not be
+            # shown as if it had been measured.
+            "size_estimated": m["size_estimated"],
+            "parameter_size": "",
+            "quantization": "",
+            "loaded": bool(m["loaded"]),
+            **(assess(m["size_bytes"], hw, context_tokens) if m["size_bytes"]
+               else {"verdict": "unknown", "needs_gib": 0.0, "usable_gib": usable_gib(hw)}),
+            # A model on an EXO cluster is judged by EXO, which knows what
+            # every machine in it has free; this one's memory is not the limit.
+            **(local.cluster_fit(config, m) or {}),
         })
 
     rank = {"fits": 0, "tight": 1, "unknown": 2, "too_big": 3}

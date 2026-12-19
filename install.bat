@@ -90,6 +90,7 @@ set "JSONPATH=%CD:\=/%/.venv/Scripts/python.exe"
 echo.
 echo Done. Next:
 echo.
+echo   .venv\Scripts\llm-sidecar setup    guided first run: models, key, search
 echo   run.bat                              start the daemon + dashboard
 echo   .venv\Scripts\llm-sidecar status     what it can see
 echo.

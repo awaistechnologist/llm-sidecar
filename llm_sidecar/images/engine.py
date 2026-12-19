@@ -899,7 +899,8 @@ def _mlx_held_gib() -> float:
 
 
 def _unload_ollama(config: Config | None) -> list[str]:
-    """Ask Ollama to drop every model it holds. Returns the names asked.
+    """Ask Ollama, and any local server that can, to drop every model it
+    holds. Returns the names asked.
 
     keep_alive=0 unloads once any in-flight request finishes, so a chat that
     is mid-answer completes; the model reloads on its next use."""
@@ -916,6 +917,13 @@ def _unload_ollama(config: Config | None) -> list[str]:
                        json={"model": name, "keep_alive": 0}, timeout=5.0)
         except Exception:
             logger.debug("could not unload %s", name, exc_info=True)
+    # Local servers hold models the same way. Only those that offer an
+    # unload (oMLX) can be asked; see local.unload.
+    try:
+        from .. import local
+        names += local.unload(cfg)
+    except Exception:
+        logger.debug("could not unload local servers", exc_info=True)
     return names
 
 
@@ -956,7 +964,7 @@ def ensure_memory(profile: Profile, config: Config | None = None,
 
     asked = _unload_ollama(config)
     if asked:
-        logger.info("freeing memory for %s: asked Ollama to unload %s",
+        logger.info("freeing memory for %s: asked local runtimes to unload %s",
                     profile.name, ", ".join(asked))
         deadline = time.time() + FREE_WAIT_S
         while time.time() < deadline:

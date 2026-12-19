@@ -50,36 +50,15 @@ echo "  … installing dependencies (this takes a minute)"
 ./.venv/bin/pip install --quiet -e ".[all]"
 ok "Installed llm-sidecar $(./.venv/bin/python -c 'import llm_sidecar; print(llm_sidecar.__version__)')"
 
-# ── what it can actually reach ────────────────────────────────────────────────
+# ── what it can reach, and the questions ──────────────────────────────────────
+# `setup` looks at the machine (Ollama, local servers, models, key, search,
+# service) and asks about what is missing. Without a terminal to ask on
+# (CI, a piped install) `doctor` reports the same things and asks nothing.
 echo
-echo "${BOLD}Checking what's available${RESET}"
-
-if curl -sf --max-time 2 "${OLLAMA_HOST:-http://localhost:11434}/api/tags" >/dev/null 2>&1; then
-  COUNT=$(./.venv/bin/python -c "
-from llm_sidecar import catalogue
-from llm_sidecar.config import Config
-print(len(catalogue.ollama_models(Config())))" 2>/dev/null || echo "?")
-  ok "Ollama is running — $COUNT model(s) installed"
-elif command -v ollama >/dev/null 2>&1; then
-  warn "Ollama is installed but not running. Start it, or run: ollama serve"
+if [ -t 0 ] && [ -t 1 ]; then
+  ./.venv/bin/llm-sidecar setup || true
 else
-  warn "No Ollama. Local models unavailable — install from https://ollama.com"
-  echo "     ${DIM}or set OPENROUTER_API_KEY to use cloud models instead${RESET}"
-fi
-
-if [ -n "${OPENROUTER_API_KEY:-}" ]; then
-  ok "OPENROUTER_API_KEY is set — free and paid cloud models available"
-elif [ -f .env ] && grep -q '^OPENROUTER_API_KEY=.' .env 2>/dev/null; then
-  ok "OPENROUTER_API_KEY found in .env"
-else
-  warn "No OpenRouter key — local models only"
-  echo "     ${DIM}add one later in the dashboard, or put it in a .env file here${RESET}"
-fi
-
-if command -v docker >/dev/null 2>&1 || command -v podman >/dev/null 2>&1; then
-  ok "Container runtime found — 'llm-sidecar searxng up' will work"
-else
-  warn "No Docker/Podman. Search falls back to DuckDuckGo (fine, just slower to trust)"
+  ./.venv/bin/llm-sidecar doctor || true
 fi
 
 # ── next steps ────────────────────────────────────────────────────────────────
@@ -87,6 +66,7 @@ REPO="$(pwd)"
 echo
 echo "${BOLD}Done. Next:${RESET}"
 echo
+echo "  ./.venv/bin/llm-sidecar setup     run those questions again"
 echo "  ./run.sh                          start the daemon + dashboard"
 echo "  ./.venv/bin/llm-sidecar status    what it can see"
 echo "  ./.venv/bin/llm-sidecar answer \"what is the population of Iran?\""

@@ -1304,7 +1304,7 @@ def test_abandoned_stream_still_records(cfg, monkeypatch):
     assert ledger.read()[-1]["operation"] == "stream"
 
 
-def test_stream_emits_a_usage_frame(api):
+def test_stream_emits_a_usage_frame(api, monkeypatch):
     """The chat panel's whole point is the receipt, and the streaming format
     has no slot for cost — so a final frame carries it."""
     import json as _json
@@ -1316,8 +1316,9 @@ def test_stream_emits_a_usage_frame(api):
         yield {"type": "token", "text": "hello"}
         yield {"type": "usage", "usage": U(3, 4, 7, 0.002)}
 
-    import llm_sidecar.client as client_mod
-    client_mod.stream = fake_stream
+    # Through monkeypatch: assigned directly, the fake outlived this test
+    # and answered for client.stream in every test that ran after it.
+    monkeypatch.setattr(client, "stream", fake_stream)
 
     r = api.post("/v1/chat/completions", json={
         "model": "auto", "stream": True,

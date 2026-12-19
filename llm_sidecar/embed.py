@@ -22,6 +22,7 @@ import math
 
 import httpx
 
+from . import local
 from .config import Config
 from .types import Embedding, SidecarError
 
@@ -87,8 +88,22 @@ def pick_model(config: Config, allow_chat_model: bool = False) -> tuple[str, boo
             if family in name.lower():
                 return f"{OLLAMA_PREFIX}{name}", True
 
+    # The same search on the local servers. A server that says what each
+    # model is for (oMLX) is believed; otherwise the name has to carry it.
+    served = local.models_raw(config)
+    for family in LOCAL_EMBED_FAMILIES:
+        for m in served:
+            if family in m["name"].lower():
+                return m["id"], True
+    for m in served:
+        if m["kind"] == "embedding":
+            return m["id"], True
+
     if allow_chat_model and installed:
         return f"{OLLAMA_PREFIX}{installed[0]}", False
+    chat = [m for m in served if m["kind"] == "chat"]
+    if allow_chat_model and chat:
+        return chat[0]["id"], False
 
     # Refusing beats returning bad vectors. Measured with llama3.2:1b: asked to
     # rank candidates for "python backend developer", it put "C++ embedded
@@ -98,6 +113,7 @@ def pick_model(config: Config, allow_chat_model: bool = False) -> tuple[str, boo
         "No embedding model installed. Embeddings need a model trained for "
         "retrieval — a chat model produces vectors, but they rank badly:\n\n"
         "  ollama pull nomic-embed-text\n\n"
+        "or add one to a local server (llm-sidecar local add …). "
         "OpenRouter does not serve embedding models, so this is local-only. "
         "Pass allow_chat_model=True to use a chat model anyway."
     )
@@ -127,7 +143,9 @@ def embed(texts: list[str], config: Config, model: str | None = None,
     prefix = prefix_for(model, task)
     prepared = [prefix + t for t in texts] if prefix else texts
 
-    if model.startswith(OLLAMA_PREFIX):
+    if local.is_server_model(model):
+        vectors = _local_server(prepared, model, config)
+    elif model.startswith(OLLAMA_PREFIX):
         vectors = _ollama(prepared, model[len(OLLAMA_PREFIX):], config)
     else:
         vectors = _openrouter(prepared, model, config)
@@ -146,6 +164,23 @@ def _ollama(texts: list[str], wire_model: str, config: Config) -> list[list[floa
     return data["embeddings"]
 
 
+def _ordered(data: dict) -> list[list[float]]:
+    if "data" not in data:
+        raise SidecarError(f"Embedding call returned no data: {str(data)[:160]}")
+    # The API may return out of order; index says where each belongs.
+    ordered = sorted(data["data"], key=lambda d: d.get("index", 0))
+    return [d["embedding"] for d in ordered]
+
+
+def _local_server(texts: list[str], model: str, config: Config) -> list[list[float]]:
+    """The standard /v1/embeddings, on a server from local.py."""
+    srv, wire = local.resolve(model, config)
+    r = httpx.post(f"{srv.url}/v1/embeddings", json={"model": wire, "input": texts},
+                   headers=srv.headers, timeout=config.request_timeout)
+    r.raise_for_status()
+    return _ordered(r.json())
+
+
 def _openrouter(texts: list[str], model: str, config: Config) -> list[list[float]]:
     if not config.has_cloud:
         raise SidecarError("A cloud embedding model needs an OpenRouter API key.")
@@ -158,12 +193,7 @@ def _openrouter(texts: list[str], model: str, config: Config) -> list[list[float
         timeout=config.request_timeout,
     )
     r.raise_for_status()
-    data = r.json()
-    if "data" not in data:
-        raise SidecarError(f"Embedding call returned no data: {str(data)[:160]}")
-    # The API may return out of order; index says where each belongs.
-    ordered = sorted(data["data"], key=lambda d: d.get("index", 0))
-    return [d["embedding"] for d in ordered]
+    return _ordered(r.json())
 
 
 def cosine(a: list[float], b: list[float]) -> float:

@@ -16,11 +16,12 @@ session dependency removed.
 from __future__ import annotations
 
 import logging
+import re
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 
-from . import catalogue
+from . import catalogue, local
 from .config import Config
 from .types import ModelInfo, NoWorkingModel, Pick
 
@@ -36,6 +37,11 @@ BUDGETS = ("free", "cheap", "best")
 # before the first token. A wave costs a few extra tiny calls (free models,
 # a few hundred tokens at most) in exchange for bounding that to one timeout.
 PROBE_WAVE = 3
+
+# A local server may have to read tens of GB from disk before it can say OK.
+# Ollama's 30 s predates models this size; a server that is simply down
+# refuses the connection at once, so the wait is only paid for a real load.
+LOCAL_SERVER_PRETEST_TIMEOUT = 90.0
 
 # Room for a reasoning model to think and still write "OK". Non-reasoning
 # models stop after one token, so the cap only costs anything when needed.
@@ -108,18 +114,68 @@ def _local_for_tier(models: list, tier: str | None) -> list[str]:
     if tier == "fast":
         # Smallest first — the point of the tier is latency. Anything tiny
         # enough to be useless is still better here than a 30-second load.
-        return [m.id for m in by_size]
+        return [m.id for m in sorted(models, key=_slowness(models))]
     return [m.id for m in reversed(by_size)]
 
 
-def candidates(config: Config, budget: str, tier: str | None = None) -> list[str]:
+def _slowness(models: list):
+    """A sort key for `fast`: seconds per token, measured where
+    `llm-sidecar bench` has run and estimated for the rest.
+
+    With nothing measured it is the work per token, as before. With some
+    measured, the others are placed among them by scaling their work per
+    token with what the measured ones show this machine does with it, so a
+    model does not win or lose the tier for not having been benchmarked."""
+    from . import bench
+    measured = {m.id: s for m in models if (s := bench.speeds().get(m.id))}
+    if not measured:
+        return _work_per_token
+    by_id = {m.id: m for m in models}
+    rates = sorted(s * _work_per_token(by_id[i]) for i, s in measured.items()
+                   if _work_per_token(by_id[i]))
+    per_second = rates[len(rates) // 2] if rates else 0.0
+
+    def key(m: ModelInfo) -> float:
+        if m.id in measured:
+            return 1.0 / measured[m.id]
+        return _work_per_token(m) / per_second if per_second else 0.0
+    return key
+
+
+# "A3B" in Qwen3.6-35B-A3B: a mixture-of-experts model that runs 3B of its
+# parameters for each token.
+_ACTIVE = re.compile(r"(?<![A-Za-z0-9])A(\d+(?:\.\d+)?)B(?![A-Za-z])")
+
+
+def _work_per_token(m: ModelInfo) -> float:
+    """What decides a local model's speed, in bytes of weights read per
+    token: its size, unless its name says only part of it is active.
+
+    Size alone ranked a 35B model with 3B active behind a dense 27B. Measured
+    on an M3 Max the first writes 85 tokens a second and the second 17, so
+    "fast" was choosing the model five times slower."""
+    active = _ACTIVE.search(m.id)
+    if active and m.size_bytes:
+        # The same bytes-per-parameter as a 4-bit build; only the order
+        # matters, and it has to be comparable with size_bytes.
+        return min(float(m.size_bytes), float(active.group(1)) * 1e9 * 0.56)
+    return float(m.size_bytes)
+
+
+def candidates(config: Config, budget: str, tier: str | None = None,
+               tools: bool = False) -> list[str]:
     """Ordered candidate model ids for a budget.
+
+    `tools=True` is a request that carries tool definitions: models known
+    not to accept them are left out, since they would answer the probe and
+    then refuse the real call.
 
     Sorted by model family first (see PREFERRED_FAMILIES), then by whatever
     matters for that budget — context length when everything is free, price
     when it isn't.
 
-    For `free`, local Ollama models join the list. Their position depends on
+    For `free`, local models (Ollama's, and those on the servers in
+    local.py) join the list. Their position depends on
     whether a cloud key exists: with a key, cloud free models go first (they
     are usually stronger than what fits on a laptop) and Ollama is the safety
     net; without one, Ollama is the only thing that can work."""
@@ -127,6 +183,7 @@ def candidates(config: Config, budget: str, tier: str | None = None) -> list[str
     in_budget = [
         m for m in cloud
         if _matches_budget(m, budget) and not catalogue.is_specialised(m.id)
+        and (m.tools or not tools)
     ]
 
     if budget == "free":
@@ -147,19 +204,38 @@ def candidates(config: Config, budget: str, tier: str | None = None) -> list[str
     if budget != "free":
         return cloud_candidates
 
-    local = _local_for_tier(catalogue.ollama_models(config), tier)
-    return cloud_candidates + local if config.has_cloud else local + cloud_candidates
+    on_machine = _local_for_tier(
+        catalogue.ollama_models(config) + local.models(config), tier)
+    if tools:
+        # A local model is assumed to take tools unless a benchmark offered
+        # it one and it did not call it.
+        from . import bench
+        on_machine = [m for m in on_machine if not bench.fails_tools(m)]
+    return cloud_candidates + on_machine if config.has_cloud else on_machine + cloud_candidates
 
 
 def pretest(model_id: str, config: Config) -> tuple[bool, str | None]:
     """One tiny call proving the model answers. Returns (ok, reason_if_not)."""
     is_ollama = model_id.startswith(OLLAMA_PREFIX)
-    if is_ollama:
+    extras: dict = {}
+    if local.is_server_model(model_id):
+        try:
+            url, wire_model, headers = local.route(model_id, config)
+        except Exception as e:
+            return False, str(e)[:120]
+        timeout = LOCAL_SERVER_PRETEST_TIMEOUT
+        extras = local.no_think_fields(model_id, config)
+    elif is_ollama:
         url = f"{config.ollama_host}/v1/chat/completions"
         wire_model = model_id[len(OLLAMA_PREFIX):]
         headers = {"Content-Type": "application/json"}
         # A cold local model has to be loaded into memory on first call.
         timeout = 30.0
+        if not config.ollama_thinking:
+            # Same as the real calls (client.complete): a local thinking
+            # model is asked not to think, so the probe tests what will be
+            # used.
+            extras = {"reasoning_effort": "none"}
     else:
         if not config.has_cloud:
             return False, "no api key"
@@ -182,13 +258,27 @@ def pretest(model_id: str, config: Config) -> tuple[bool, str | None]:
         "max_tokens": PRETEST_MAX_TOKENS,
         "temperature": 0.0,
     }
-    if is_ollama and not config.ollama_thinking:
-        # Same as the real calls (client.complete): a local thinking model
-        # is asked not to think, so the probe tests what will be used.
-        payload["reasoning_effort"] = "none"
+    payload.update(extras)
     try:
         r = httpx.post(url, headers=headers, json=payload, timeout=timeout)
+        if local.is_server_model(model_id) and local.needs_instance(r):
+            # EXO: start the model, as any other runtime does on a first call.
+            local.place(model_id, config)
+            r = httpx.post(url, headers=headers, json=payload, timeout=timeout)
+        if local.is_server_model(model_id) and local.refused_extras(model_id, payload, r.status_code):
+            r = httpx.post(url, headers=headers, json=payload, timeout=timeout)
         if r.status_code != 200:
+            if local.is_server_model(model_id):
+                # A local server usually says why, and the why is the fix:
+                # oMLX answers 507 with "does not fit under the memory
+                # ceiling; close other apps".
+                try:
+                    body = r.json()
+                    detail = body.get("detail") or (body.get("error") or {}).get("message") or ""
+                except (ValueError, AttributeError):
+                    detail = ""
+                if detail:
+                    return False, f"HTTP {r.status_code}: {str(detail)[:200]}"
             return False, f"HTTP {r.status_code}"
         choices = r.json().get("choices") or []
         if not choices:
@@ -201,12 +291,37 @@ def pretest(model_id: str, config: Config) -> tuple[bool, str | None]:
         return False, f"{type(e).__name__}: {str(e)[:80]}"
 
 
+def _waves(cand: list[str]):
+    """Candidates grouped for probing: cloud models PROBE_WAVE at a time,
+    local models one at a time.
+
+    A probe of a local model makes its runtime load it. Three at once meant
+    three models read from disk to answer "OK", and on a machine that holds
+    one, each load evicted the last: a 21 GB model was loaded, thrown out
+    for a 16 GB one, and loaded again on the next call."""
+    wave: list[str] = []
+    for c in cand:
+        if local.is_local(c):
+            if wave:
+                yield wave
+                wave = []
+            yield [c]
+            continue
+        wave.append(c)
+        if len(wave) == PROBE_WAVE:
+            yield wave
+            wave = []
+    if wave:
+        yield wave
+
+
 def pick(
     config: Config,
     budget: str | None = None,
     max_attempts: int = 6,
     exclude: set[str] | None = None,
     tier: str | None = None,
+    tools: bool = False,
 ) -> Pick:
     """Return the first candidate that passes a live pretest.
 
@@ -218,17 +333,19 @@ def pick(
     if budget not in BUDGETS:
         raise NoWorkingModel(f"Unknown budget: {budget!r}. Expected one of {BUDGETS}.")
 
-    cand = [c for c in candidates(config, budget, tier) if not exclude or c not in exclude]
+    cand = [c for c in candidates(config, budget, tier, tools=tools)
+            if not exclude or c not in exclude]
 
     # Without a key, cloud candidates can only fail — drop them so we don't
     # burn the attempt allowance discovering that one at a time.
     if not config.has_cloud:
-        cand = [c for c in cand if c.startswith(OLLAMA_PREFIX)]
+        cand = [c for c in cand if local.is_local(c)]
 
     if not cand:
         raise NoWorkingModel(
             f"No candidates for budget {budget!r}. "
-            + ("Install Ollama or set OPENROUTER_API_KEY." if not config.has_cloud
+            + ("Install Ollama, add a local server (llm-sidecar local add), "
+               "or set OPENROUTER_API_KEY." if not config.has_cloud
                else "Try a different budget or refresh the catalogue.")
         )
 
@@ -239,10 +356,12 @@ def pick(
     def friendly(model_id: str) -> str:
         if model_id.startswith(OLLAMA_PREFIX):
             return f"{model_id[len(OLLAMA_PREFIX):]} (local)"
+        if local.is_server_model(model_id):
+            name, wire = local.split(model_id)
+            return f"{wire} ({name})"
         return names.get(model_id, model_id)
 
-    for i in range(0, len(cand), PROBE_WAVE):
-        wave = cand[i:i + PROBE_WAVE]
+    for wave in _waves(cand):
         with ThreadPoolExecutor(max_workers=len(wave)) as pool:
             results = list(pool.map(lambda m: (m, *pretest(m, config)), wave))
 
@@ -278,7 +397,7 @@ def pick_pool(
     the returned dict always has all three keys."""
     first = pick(config, budget, max_attempts=max_attempts, exclude=exclude)
 
-    if first.model_id.startswith(OLLAMA_PREFIX) or not config.has_cloud:
+    if local.is_local(first.model_id) or not config.has_cloud:
         return {tier: first for tier in ("fast", "balanced", "powerful")}
 
     excluded = set(exclude or ()) | {first.model_id}

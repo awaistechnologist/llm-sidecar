@@ -1,5 +1,7 @@
 """Command line entry point.
 
+    llm-sidecar setup            # guided first run: asks what it needs to
+    llm-sidecar doctor           # the same checks, no questions
     llm-sidecar serve            # OpenAI-compatible daemon on :4001
     llm-sidecar mcp              # MCP server on stdio
     llm-sidecar status           # what's configured and reachable
@@ -7,6 +9,9 @@
     llm-sidecar answer "question"  # grounded answer with citations
     llm-sidecar verify "claim"   # fact-check with citations
     llm-sidecar models           # local models scored against this machine
+    llm-sidecar pull NAME        # download a model (Ollama tag or Hugging Face repo)
+    llm-sidecar bench            # measure them: load time, speed, tool calling
+    llm-sidecar local            # local servers (oMLX, LM Studio…): list, detect, add
     llm-sidecar usage            # what you have spent
     llm-sidecar sum FILE         # summarise a file
     llm-sidecar searxng install  # run SearXNG natively at login, for better search
@@ -27,9 +32,14 @@ def _status() -> int:
     sc = Sidecar()
     s = sc.status()
     hw = s["hardware"]
-    usable = ", ".join(
-        f"{m['id'].split('/', 1)[1]}" for m in s["local_models"] if m["verdict"] == "fits"
-    )
+    def short(mid: str) -> str:
+        # ollama/<model>, or local/<server>/<model> shown as <model> (<server>)
+        if mid.startswith("local/"):
+            srv, _, name = mid[len("local/"):].partition("/")
+            return f"{name} ({srv})"
+        return mid.split("/", 1)[1]
+
+    usable = ", ".join(short(m["id"]) for m in s["local_models"] if m["verdict"] == "fits")
 
     print(f"version        : {s['version']}")
     print(f"cloud key      : {'set' if s['cloud_configured'] else 'not set (local only)'}")
@@ -40,7 +50,11 @@ def _status() -> int:
     print(f"local (fits)   : {usable or 'none'}")
     tight = [m['id'] for m in s['local_models'] if m['verdict'] != 'fits']
     if tight:
-        print(f"local (won't)  : {', '.join(t.split('/', 1)[1] for t in tight)}")
+        print(f"local (won't)  : {', '.join(short(t) for t in tight)}")
+    for srv in s.get("local_servers") or []:
+        state = (f"{srv['models']} models" + (f", {srv['loaded']} in memory" if srv["loaded"] else "")
+                 if srv["running"] else "not running")
+        print(f"local server   : {srv['name']} · {srv['url']} · {state}")
     cc = s.get("claude_cli") or {}
     if cc.get("enabled"):
         print(f"claude/ (CLI)  : on · {', '.join(cc.get('models') or []) or 'no binary found'}")
@@ -61,8 +75,11 @@ def _status() -> int:
     print(f"daemon would be: http://{sc.config.daemon_host}:{sc.config.daemon_port}/v1")
 
     if not s["cloud_configured"] and not s["local_models"] and not cc.get("models"):
-        print("\nNothing to route to. Any one of these fixes it:", file=sys.stderr)
+        print("\nNothing to route to. `llm-sidecar setup` walks through it, or any "
+              "one of these fixes it:", file=sys.stderr)
         print("  install Ollama                      (local, free)", file=sys.stderr)
+        print("  llm-sidecar local add NAME URL      (oMLX, LM Studio, mlx-lm…; local, free)",
+              file=sys.stderr)
         print("  set OPENROUTER_API_KEY              (cloud)", file=sys.stderr)
         print("  llm-sidecar config claude-cli on    (your Claude subscription)",
               file=sys.stderr)
@@ -91,17 +108,240 @@ def _models(args) -> int:
         for r in picks:
             print(f"  {mark.get(r['verdict'], '?')} {r['name']:<20} {r['size_gib']:5.1f}G  {r['why']}")
         print(f"\n  ollama pull {picks[0]['name']}")
+        print("\nThese are Ollama tags. Models served by oMLX, LM Studio or mlx-lm are"
+              "\nlisted once the server is added: llm-sidecar local detect")
         print("\n✓ comfortable   ~ tight, will be slow under memory pressure")
         return 0 if rows else 1
     mark = {"fits": "✓", "tight": "~", "too_big": "✗", "unknown": "?"}
-    print(f"{'':2} {'MODEL':<26} {'SIZE':>7} {'NEEDS':>7}  {'PARAMS':>6}  {'QUANT':<8} STATE")
+    # Ids, so a row can be pasted into --model. Served models have long ones.
+    width = max(26, max(len(r["id"]) for r in rows))
+    from . import bench
+    speeds = bench.speeds()
+    print(f"{'':2} {'MODEL':<{width}} {'SIZE':>8} {'NEEDS':>7}  {'PARAMS':>6}  {'QUANT':<8} STATE")
+    estimated = False
     for r in rows:
         state = "loaded" if r.get("loaded") else ""
-        print(f"{mark[r['verdict']]:2} {r['name']:<26} {r['size_gib']:6.1f}G {r['needs_gib']:6.1f}G"
+        if r["id"] in speeds:
+            state = f"{speeds[r['id']]:.0f} tok/s" + (", loaded" if state else "")
+        # "~" marks a size worked out from the model's name: the server
+        # lists ids only.
+        est = "~" if r.get("size_estimated") and r["size_gib"] else " "
+        estimated = estimated or est == "~"
+        size = f"{est}{r['size_gib']:6.1f}G" if r["size_gib"] else "       ?"
+        print(f"{mark[r['verdict']]:2} {r['id']:<{width}} {size} {r['needs_gib']:6.1f}G"
               f"  {r['parameter_size']:>6}  {r['quantization']:<8} {state}")
-    print(f"\n✓ fits  ~ tight  ✗ too big   (at {args.context:,} token context)")
+    print(f"\n✓ fits  ~ tight  ✗ too big  ? size unknown   (at {args.context:,} token context)")
+    if estimated:
+        print("~ before a size: the server's estimate, or worked out from the model's name.")
     print("All of them are usable. \"loaded\" means it is in memory now and answers")
     print("immediately; the rest cost a load first. Ollama unloads after ~5 idle minutes.")
+    if not speeds:
+        print("Speeds are not measured yet: llm-sidecar bench")
+    return 0
+
+
+def _pull(args) -> int:
+    from . import config as config_mod, pull, setup
+
+    cfg = config_mod.load()
+    if not args.model:
+        picks = pull.suggestions(cfg)
+        if not picks:
+            print("Nothing to suggest: no runtime found to download for. See: llm-sidecar setup",
+                  file=sys.stderr)
+            return 1
+        hw = pull.hardware.probe()
+        print(f"For this machine ({hw.get('chip') or hw['system']}, "
+              f"{hw.get('total_ram_gib', '?')} GiB):\n")
+        mark = {"fits": "✓", "tight": "~"}
+        width = max(len(r["name"]) for r in picks)
+        for r in picks:
+            print(f"  {mark.get(r['verdict'], '?')} {r['name']:<{width}} {r['size_gib']:5.1f}G"
+                  f"  {r['runtime']:<6}  {r['why']}")
+        print(f"\n  llm-sidecar pull {picks[0]['name']}")
+        print("\n✓ comfortable   ~ tight. Any Ollama tag or Hugging Face repo works, not only these.")
+        return 0
+    # Without a terminal there is nobody to ask, and a download of tens of
+    # GB is not a default: it has to be asked for with --yes.
+    mode = "yes" if args.yes else "ask" if sys.stdin.isatty() else "check"
+    ui = setup.UI(mode)
+    code = pull.run(args.model, cfg, ui, force=args.force)
+    if mode == "check" and ui.later:
+        print("\nNot downloaded: there is no terminal to ask on. Add --yes.", file=sys.stderr)
+    return code
+
+
+def _bench(args) -> int:
+    from . import bench, config as config_mod, local
+
+    cfg = config_mod.load()
+    if args.show:
+        saved = bench.results()
+        if args.json:
+            print(json.dumps(saved, indent=2))
+            return 0
+        if not saved:
+            print("Nothing measured yet. Run: llm-sidecar bench")
+            return 1
+        _bench_table(saved)
+        return 0
+
+    names = bench.targets(cfg, args.models, everything=args.all)
+    if not names:
+        print("No local model to benchmark. See: llm-sidecar setup", file=sys.stderr)
+        return 1
+    print(f"Benchmarking {len(names)} model(s), one at a time. Each is loaded, timed and, "
+          "if it was not\nalready in memory, unloaded again. A large model takes a minute "
+          "or two.\n", file=sys.stderr)
+    # What is in memory goes first, while it still is: loading another
+    # model can make the server drop it.
+    held = [n for n in names if bench._is_loaded(n, cfg) and local.is_local(n)]
+    names = held + [n for n in names if n not in held]
+    done = {}
+    for name in names:
+        print(f"  {name} …", file=sys.stderr, flush=True)
+        done[name] = bench.run_one(name, cfg, quick=args.quick)
+    dropped = [n for n in held if not bench._is_loaded(n, cfg)]
+    if dropped:
+        print(f"\n  {', '.join(dropped)} was in memory before this and the server has "
+              "dropped it\n  to make room; its next call loads it again.", file=sys.stderr)
+    if args.json:
+        print(json.dumps(done, indent=2))
+    else:
+        print(file=sys.stderr)
+        _bench_table(done)
+        print("\nSaved. `fast` now picks by the measured speed, and a request with tools "
+              "skips a\nmodel that failed the tools check. Run again after changing models "
+              "or runtimes.")
+    return 0 if any("error" not in r for r in done.values()) else 1
+
+
+def _bench_table(rows: dict) -> None:
+    def num(v, unit, digits=0):
+        return f"{v:.{digits}f}{unit}" if v is not None else "–"
+
+    width = max(26, max(len(k) for k in rows))
+    print(f"{'MODEL':<{width}} {'LOAD':>7} {'FIRST':>7} {'READS':>11} {'WRITES':>10}  CHECKS")
+    for name, r in sorted(rows.items(), key=lambda kv: -(kv[1].get("tok_s") or 0)):
+        if "error" in r:
+            print(f"{name:<{width}} failed: {r['error']}")
+            continue
+        checks = r.get("checks")
+        shown = "  ".join(f"{k} {'✓' if ok else '✗'}" for k, ok in checks.items()) if checks else "–"
+        print(f"{name:<{width}} {num(r.get('load_s'), 's', 1):>7} {num(r.get('first_s'), 's', 2):>7}"
+              f" {num(r.get('prompt_tok_s'), ' tok/s'):>11} {num(r.get('tok_s'), ' tok/s'):>10}  {shown}")
+    print("\nLOAD: cold start, – if it was already in memory. FIRST: wait for the first token."
+          "\nREADS: prompt tokens per second. WRITES: tokens per second while answering.")
+
+
+def _local(args) -> int:
+    """List, find, add and remove local servers that speak the OpenAI API."""
+    from . import config as config_mod
+    from . import local
+
+    cfg = config_mod.load()
+
+    def apply() -> None:
+        print(f"Saved to {config_mod.save(cfg)}")
+        if _tell_daemon(cfg, "/config/local-servers", {"servers": cfg.local_servers}):
+            print("Applied to the running daemon too.")
+
+    if args.action == "add":
+        name, url = (args.name or "").strip().lower(), local.clean_url(args.url or "")
+        problem = local.check_entry(name, url)
+        if problem:
+            print(f"{problem}\nUse: llm-sidecar local add NAME URL   "
+                  "e.g. llm-sidecar local add omlx http://127.0.0.1:8000", file=sys.stderr)
+            return 1
+        spec: dict = {"url": url}
+        if args.api_key:
+            spec["api_key"] = args.api_key
+        if args.thinking:
+            spec["thinking"] = True
+        servers = dict(cfg.local_servers)
+        servers[name] = spec if len(spec) > 1 else url
+        cfg.local_servers = servers
+        srv = local.server(cfg, name)
+        rows = local.listing(srv)
+        if rows is None:
+            print(f"{name}: nothing answered at {url}/v1/models. Saved anyway; "
+                  "its models appear once the server is running.")
+        else:
+            chat = [r for r in rows if r["kind"] == "chat"]
+            print(f"{name}: {len(chat)} chat model(s) at {url}")
+            for r in chat:
+                print(f"  {local.model_id(srv, r['name'])}")
+        if not srv.on_this_machine:
+            print("  This address is not this machine: prompts sent to these models leave it.")
+        apply()
+        return 0
+
+    if args.action == "remove":
+        name = (args.name or "").strip().lower()
+        if name not in cfg.local_servers:
+            print(f"No local server named {name!r}.", file=sys.stderr)
+            return 1
+        servers = dict(cfg.local_servers)
+        servers.pop(name)
+        cfg.local_servers = servers
+        pinned = [t for t, m in cfg.models.items() if m.startswith(f"local/{name}/")]
+        if pinned:
+            print(f"Tier(s) {', '.join(pinned)} are still locked to a model on {name}; "
+                  "set them with: llm-sidecar config tier <tier> auto")
+        apply()
+        return 0
+
+    if args.action == "unload":
+        # What a server holds stays held until it is asked: oMLX keeps a
+        # model for its idle time, EXO keeps an instance until it is deleted.
+        held = local.loaded(cfg)
+        if args.name and args.name not in held:
+            print(f"{args.name} is not in memory. In memory now: {', '.join(held) or 'nothing'}",
+                  file=sys.stderr)
+            return 1
+        done = [m for m in ([args.name] if args.name else held) if local.unload_one(cfg, m)]
+        for m in done:
+            print(f"unloaded {m}")
+        left = [m for m in ([args.name] if args.name else held) if m not in done]
+        for m in left:
+            print(f"{m}: its server has no way to unload a model on request", file=sys.stderr)
+        if not held:
+            print("Nothing is in memory on a local server.")
+        return 1 if left else 0
+
+    if args.action == "detect":
+        found = local.detect(cfg)
+        if not found:
+            print("No OpenAI-compatible server answered on the usual ports "
+                  f"({', '.join(str(p) for _, p in local.WELL_KNOWN)}).\n"
+                  "If yours listens elsewhere: llm-sidecar local add NAME URL")
+            return 1
+        for f in found:
+            state = "already added" if f["configured"] else f"llm-sidecar local add {f['name']} {f['url']}"
+            print(f"{f['url']}   {len(f['models'])} model(s)   {state}")
+            for m in f["models"][:8]:
+                print(f"  {m}")
+        return 0
+
+    # list
+    servers = local.servers(cfg)
+    if not servers:
+        print("No local servers added. Ollama needs none; for oMLX, LM Studio, mlx-lm,\n"
+              "llama.cpp and the like:\n\n"
+              "  llm-sidecar local detect            # what is running on the usual ports\n"
+              "  llm-sidecar local add NAME URL      # e.g. omlx http://127.0.0.1:8000")
+        return 0
+    for srv in servers:
+        rows = local.listing(srv)
+        where = "" if srv.on_this_machine else "   (not this machine)"
+        print(f"{srv.name}   {srv.url}{where}   {'running' if rows is not None else 'not running'}")
+        for r in rows or []:
+            if r["kind"] == "other":
+                continue
+            size = f"{'~' if r['size_estimated'] else ' '}{r['size_bytes'] / 1024 ** 3:5.1f}G" if r["size_bytes"] else "      ?"
+            tags = [t for t in ("embedding" if r["kind"] == "embedding" else "",
+                                "loaded" if r["loaded"] else "") if t]
+            print(f"  {local.model_id(srv, r['name']):<56} {size}  {' '.join(tags)}")
     return 0
 
 
@@ -214,6 +454,10 @@ def _config(args) -> int:
         print(f"openrouter key : {'…' + key[-4:] if key else 'not set'}")
         print(f"budget         : {cfg.default_budget}")
         print(f"ollama         : {cfg.ollama_host}")
+        from . import local
+        for srv in local.servers(cfg):
+            print(f"local server   : {srv.name} · {srv.url}"
+                  f"{' · key set' if srv.api_key else ''}")
         print(f"search         : {cfg.search_provider}")
         print(f"locked tiers   : {cfg.models or 'none'}")
         print(f"claude/ (CLI)  : {'on' if cfg.claude_cli_enabled else 'off'}")
@@ -636,21 +880,59 @@ def main(argv: list[str] | None = None) -> int:
     srv.add_argument("--port", type=int, default=None)
     sub.add_parser("mcp", help="run the MCP server on stdio")
     sub.add_parser("status", help="show what is configured and reachable")
+    su = sub.add_parser("setup", help="guided first run: finds what you have and asks about the rest")
+    su.add_argument("-y", "--yes", action="store_true",
+                    help="take every default without asking (downloads and installs included)")
+    su.add_argument("--check", action="store_true", help="report only; same as `doctor`")
+    sub.add_parser("doctor", help="check the install and say how to fix what is missing")
 
     mods = sub.add_parser("models", help="local models scored against this machine's memory")
     mods.add_argument("--context", type=int, default=8000, help="context length to budget for")
     mods.add_argument("--suggest", action="store_true",
                       help="what to pull, based on your memory, rather than what you have")
 
+    pl = sub.add_parser("pull", help="download a model with the runtime that will run it")
+    pl.add_argument("model", nargs="?",
+                    help="an Ollama tag (qwen3.6:35b) or a Hugging Face repo "
+                         "(mlx-community/Qwen3.6-35B-A3B-4bit, or org/name-GGUF:Q4_K_M). "
+                         "Omit for suggestions that fit this machine")
+    pl.add_argument("-y", "--yes", action="store_true", help="download without asking")
+    pl.add_argument("--force", action="store_true",
+                    help="download even if it will not fit in memory or on the disk")
+
+    bn = sub.add_parser("bench", help="measure your local models: load time, speed, and what they can do")
+    bn.add_argument("models", nargs="*",
+                    help="model ids as `llm-sidecar models` lists them (default: every local "
+                         "model that fits)")
+    bn.add_argument("--all", action="store_true", help="include models that may not fit in memory")
+    bn.add_argument("--quick", action="store_true", help="load time and writing speed only")
+    bn.add_argument("--show", action="store_true", help="print the saved results without running")
+    bn.add_argument("--json", action="store_true")
+
     use = sub.add_parser("usage", help="what you have spent, by model")
     use.add_argument("--days", type=int, default=30, help="0 for all time")
 
     co = sub.add_parser("code", help="a coding agent (Qwen Code) on a local model; nothing leaves the Mac")
-    co.add_argument("--model", default=None, help="Ollama model (default: config code_model)")
+    co.add_argument("--model", default=None,
+                    help="Ollama model, or local/<server>/<model> (default: config code_model)")
     co.add_argument("--context", type=int, default=None, help="context length in tokens (default 65536)")
     co.add_argument("--check", action="store_true", help="set everything up and report, without starting")
+    co.add_argument("--no-thinking", action="store_true", dest="no_thinking",
+                    help="ask the model to answer without thinking first (faster; config code_thinking)")
     co.add_argument("agent_args", nargs=argparse.REMAINDER,
                     help="passed to qwen, after --  (e.g. -- --continue)")
+
+    lo = sub.add_parser("local",
+                        help="local servers that speak the OpenAI API (oMLX, LM Studio, mlx-lm…)")
+    lo.add_argument("action", nargs="?", default="list",
+                    choices=["list", "detect", "add", "remove", "unload"])
+    lo.add_argument("name", nargs="?", default=None,
+                    help="a short name, e.g. omlx; for unload, a model id (default: all)")
+    lo.add_argument("url", nargs="?", default=None, help="e.g. http://127.0.0.1:8000")
+    lo.add_argument("--api-key", default=None, dest="api_key",
+                    help="if the server wants one (saved in the config file, owner-only)")
+    lo.add_argument("--thinking", action="store_true",
+                    help="let the sidecar's own calls to this server think (off by default)")
 
     al = sub.add_parser("allowances",
                         help="what each provider has left: credit, free requests, usage windows")
@@ -730,7 +1012,8 @@ def main(argv: list[str] | None = None) -> int:
     ask.add_argument("--tier", default=None, choices=["fast", "balanced", "powerful"])
     ask.add_argument("--budget", default=None, choices=["free", "cheap", "best"])
     ask.add_argument("--model", default=None,
-                     help="a model id, e.g. claude-api/haiku or ollama/llama3.2:3b")
+                     help="a model id, e.g. claude-api/haiku, ollama/llama3.2:3b "
+                          "or local/omlx/<model>")
     ask.add_argument("--max-tokens", type=int, default=1000, dest="max_tokens")
     ask.add_argument("-q", "--quiet", action="store_true", help="suppress the cost receipt")
 
@@ -757,17 +1040,30 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "status":
         return _status()
+    if args.cmd in ("setup", "doctor"):
+        from . import setup
+        check = args.cmd == "doctor" or args.check
+        return setup.run("check" if check else "yes" if args.yes else "ask")
     if args.cmd == "models":
         return _models(args)
+    if args.cmd == "bench":
+        return _bench(args)
+    if args.cmd == "pull":
+        return _pull(args)
     if args.cmd == "usage":
         args.days = args.days or None
         return _usage(args)
     if args.cmd == "allowances":
         return _allowances(args)
+    if args.cmd == "local":
+        return _local(args)
     if args.cmd == "code":
         from . import code, config as config_mod
         extra = [a for a in args.agent_args if a != "--"] if args.agent_args else []
-        return code.run(config_mod.load(), model=args.model, context=args.context,
+        cfg = config_mod.load()
+        if args.no_thinking:
+            cfg.code_thinking = False
+        return code.run(cfg, model=args.model, context=args.context,
                         args=extra, check=args.check)
     if args.cmd == "sum":
         return _summarise(args)

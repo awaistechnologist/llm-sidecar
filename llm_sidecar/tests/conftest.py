@@ -20,3 +20,6 @@ def _private_data_dir(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "CONFIG_DIR", tmp_path / "config")
     monkeypatch.setattr(config, "CONFIG_FILE", tmp_path / "config" / "config.json")
     monkeypatch.setattr(cli, "_tell_daemon", lambda *a, **k: False)
+    # Model sizes a local server has reported are remembered between runs.
+    from llm_sidecar import local
+    monkeypatch.setattr(local, "_SIZES_FILE", tmp_path / "cache" / "local-model-sizes.json")

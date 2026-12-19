@@ -27,9 +27,9 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
-from . import Sidecar, __version__
+from . import Sidecar, __version__, client, local
 from .config import Config
 from .types import NoWorkingModel, SidecarError
 
@@ -43,6 +43,10 @@ BUDGET_ALIASES = ("free", "cheap", "best")
 class Message(BaseModel):
     role: str
     content: str = ""
+
+
+class LocalServersRequest(BaseModel):
+    servers: dict = {}
 
 
 class TierRequest(BaseModel):
@@ -170,7 +174,20 @@ class ImagePrepareBody(BaseModel):
     measure: bool = True
 
 
+# With no limit given, a reply is capped at 1000 tokens: enough for a chat
+# answer, and a bound on what a forgotten field can spend. An agent's turn
+# may be a whole file written through a tool call, which that would cut off
+# mid-argument and leave unparseable.
+DEFAULT_MAX_TOKENS = 1000
+DEFAULT_MAX_TOKENS_TOOLS = 8192
+
+
 class ChatRequest(BaseModel):
+    # Fields this model does not name are kept, and the ones a provider
+    # should see (tools, tool_choice, stop, seed…) are passed on: see
+    # client.REQUEST_FIELDS.
+    model_config = ConfigDict(extra="allow")
+
     # Required by the format, but often meaningless here — see resolve_target.
     model: str = "auto"
     # Non-standard, additive. `model` can only express one axis at a time, so
@@ -180,10 +197,24 @@ class ChatRequest(BaseModel):
     # Passed straight through to the provider, which enforces it at decode
     # time. Both Ollama's shim and OpenRouter accept a full json_schema.
     response_format: dict | None = None
-    messages: list[Message]
+    # Whole messages, as sent. An agent's carry tool calls and tool results,
+    # and a vision request's content is a list of parts; reducing each to
+    # role and text, as this used to, dropped all of it.
+    messages: list[dict]
     stream: bool = False
     temperature: float = 0.7
-    max_tokens: int = Field(default=1000, ge=1)
+    max_tokens: int | None = Field(default=None, ge=1)
+    # The newer name for the same thing; current OpenAI clients send it.
+    max_completion_tokens: int | None = Field(default=None, ge=1)
+
+    def limit(self) -> int:
+        given = self.max_tokens or self.max_completion_tokens
+        if given:
+            return given
+        return DEFAULT_MAX_TOKENS_TOOLS if self.extras().get("tools") else DEFAULT_MAX_TOKENS
+
+    def extras(self) -> dict:
+        return client.request_extras(self.model_extra)
 
 
 def create_app(config: Config | None = None) -> FastAPI:
@@ -404,7 +435,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         if not cfg.has_cloud:
             # pick() drops cloud candidates without a key, so showing them
             # here would promise something that cannot happen.
-            candidates = [c for c in candidates if c.startswith("ollama/")]
+            candidates = [c for c in candidates if local.is_local(c)]
 
         if pinned:
             state, model = "pinned", pinned
@@ -443,6 +474,8 @@ def create_app(config: Config | None = None) -> FastAPI:
             "key_preview": _mask(cfg.openrouter_api_key),
             "default_budget": cfg.default_budget,
             "ollama_host": cfg.ollama_host,
+            # Names and addresses only; a server's API key is never returned.
+            "local_servers": [{"name": s.name, "url": s.url} for s in local.servers(cfg)],
             "search_provider": cfg.search_provider,
             "models": cfg.models,
         }
@@ -538,6 +571,22 @@ def create_app(config: Config | None = None) -> FastAPI:
         cfg.models = models
         sidecar._resolved.clear()
         return {"ok": True, "models": cfg.models, "persisted": persist()}
+
+    @app.post("/config/local-servers")
+    def set_local_servers(req: LocalServersRequest, _: None = Depends(require_token),
+                          __: None = Depends(same_config)) -> dict:
+        """Replace the declared local servers (`llm-sidecar local add/remove`
+        applying its change to a running daemon). Not persisted here: the
+        CLI has already written the file, and this daemon may have been
+        started with a session-only key it must not write back."""
+        for name, spec in req.servers.items():
+            url = spec if isinstance(spec, str) else (spec or {}).get("url", "")
+            problem = local.check_entry(name, url)
+            if problem:
+                raise HTTPException(status_code=400, detail=f"{name}: {problem}")
+        cfg.local_servers = dict(req.servers)
+        sidecar._resolved.clear()
+        return {"ok": True, "local_servers": [s.name for s in local.servers(cfg)]}
 
     @app.post("/ops/summarise")
     def summarise(req: SummariseRequest, _: None = Depends(require_token)) -> dict:
@@ -753,7 +802,9 @@ def create_app(config: Config | None = None) -> FastAPI:
             for a in ("auto",) + TIER_ALIASES + BUDGET_ALIASES
         ]
         for m in sidecar.models():
-            if m.is_local:
+            if local.is_server_model(m.id):
+                owner = local.split(m.id)[0]
+            elif m.is_local:
                 owner = "ollama"
             elif m.id.startswith("claude/"):
                 owner = "claude-cli"
@@ -767,6 +818,8 @@ def create_app(config: Config | None = None) -> FastAPI:
                 "owned_by": owner,
                 "created": 0,
                 "context_length": m.context_length,
+                # Lets a client group these without knowing server names.
+                **({"local_server": True} if local.is_server_model(m.id) else {}),
             })
         return {"object": "list", "data": data}
 
@@ -780,7 +833,10 @@ def create_app(config: Config | None = None) -> FastAPI:
             if req.budget not in BUDGET_ALIASES:
                 raise HTTPException(status_code=400, detail=f"Unknown budget {req.budget!r}.")
             target["budget"] = req.budget
-        msgs = [m.model_dump() for m in req.messages]
+        if any(not isinstance(m.get("role"), str) for m in req.messages):
+            raise HTTPException(status_code=400, detail="Every message needs a `role`.")
+        msgs = req.messages
+        extras = req.extras()
         created = int(time.time())
         rid = f"chatcmpl-{uuid.uuid4().hex[:24]}"
 
@@ -794,10 +850,11 @@ def create_app(config: Config | None = None) -> FastAPI:
         try:
             completion = sidecar.complete(
                 messages=msgs,
-                max_tokens=req.max_tokens,
+                max_tokens=req.limit(),
                 temperature=req.temperature,
                 operation="daemon",
                 response_format=req.response_format,
+                extra=extras,
                 **target,
             )
         except NoWorkingModel as e:
@@ -815,8 +872,15 @@ def create_app(config: Config | None = None) -> FastAPI:
             "model": completion.model,
             "choices": [{
                 "index": 0,
-                "message": {"role": "assistant", "content": completion.text},
-                "finish_reason": "stop",
+                "message": {
+                    "role": "assistant",
+                    # Null, not "", beside tool calls: that is the format,
+                    # and some clients take "" for an answer.
+                    "content": completion.text or (None if completion.tool_calls else ""),
+                    **({"tool_calls": completion.tool_calls} if completion.tool_calls else {}),
+                    **({"reasoning_content": completion.reasoning} if completion.reasoning else {}),
+                },
+                "finish_reason": completion.finish_reason,
             }],
             "usage": {
                 "prompt_tokens": completion.usage.prompt_tokens,
@@ -851,23 +915,36 @@ async def _stream_body(sidecar, rid, created, msgs, target, req):
 
     model = "unknown"
     try:
-        model = target.get("model") or sidecar.model_for(target.get("tier"), target.get("budget"))
+        extras = req.extras()
+        model = target.get("model") or sidecar.model_for(
+            target.get("tier"), target.get("budget"), tools=bool(extras.get("tools")))
         yield chunk({"role": "assistant", "content": ""}, model)
 
         usage = None
+        finish = "stop"
         async for ev in sidecar.stream(
             messages=msgs,
-            max_tokens=req.max_tokens,
+            max_tokens=req.limit(),
             temperature=req.temperature,
             model=model,
             operation="daemon-stream",
+            response_format=req.response_format,
+            extra=extras,
         ):
             if ev["type"] == "token":
                 yield chunk({"content": ev["text"]}, model)
+            elif ev["type"] == "reasoning":
+                yield chunk({"reasoning_content": ev["text"]}, model)
+            elif ev["type"] == "tool_calls":
+                # The provider's fragments as they came: id and name once,
+                # then the arguments in pieces, each tagged with its index.
+                yield chunk({"tool_calls": ev["delta"]}, model)
+            elif ev["type"] == "finish":
+                finish = ev["reason"]
             elif ev["type"] == "usage":
                 usage = ev["usage"]
 
-        yield chunk({}, model, finish="stop")
+        yield chunk({}, model, finish=finish)
 
         # A final frame carrying the receipt. The streaming format has no slot
         # for cost, and dropping it meant a streamed reply arrived with no way
@@ -886,7 +963,7 @@ async def _stream_body(sidecar, rid, created, msgs, target, req):
                 },
                 "x_sidecar": {
                     "cost_usd": usage.cost_usd,
-                    "local": model.startswith("ollama/"),
+                    "local": local.is_local(model),
                     "streamed": True,
                 },
             }) + "\n\n"
