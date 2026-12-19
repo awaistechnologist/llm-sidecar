@@ -164,7 +164,7 @@ def test_a_config_file_holding_a_server_key_is_owner_only(tmp_path):
     path.write_text(json.dumps({"local_servers": {"omlx": {"url": OMLX, "api_key": "k"}}}))
     path.chmod(0o644)
     config_mod._from_file(path)
-    assert path.stat().st_mode & 0o077 == 0
+    assert os.name == "nt" or path.stat().st_mode & 0o077 == 0  # no POSIX modes on Windows
 
 
 # ── what a server has ────────────────────────────────────────────────────
@@ -522,7 +522,7 @@ def test_cli_add_list_and_remove(fake, capsys):
 
     assert cli.main(["local", "add", "plain", PLAIN, "--api-key", "sk-local"]) == 0
     assert config_mod.load().local_servers["plain"] == {"url": PLAIN, "api_key": "sk-local"}
-    assert config_mod.CONFIG_FILE.stat().st_mode & 0o077 == 0
+    assert os.name == "nt" or config_mod.CONFIG_FILE.stat().st_mode & 0o077 == 0  # no POSIX modes on Windows
     capsys.readouterr()
 
     assert cli.main(["local"]) == 0

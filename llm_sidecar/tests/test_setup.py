@@ -234,7 +234,7 @@ def test_the_key_is_typed_unseen_saved_and_never_printed(world):
     assert setup.run(ui=ui, cfg=cfg) == 0
     assert cfg.openrouter_api_key == "sk-or-secret"
     assert config_mod.load().openrouter_api_key == "sk-or-secret"
-    assert config_mod.CONFIG_FILE.stat().st_mode & 0o077 == 0
+    assert os.name == "nt" or config_mod.CONFIG_FILE.stat().st_mode & 0o077 == 0  # no POSIX modes on Windows
     assert "sk-or-secret" not in "\n".join(lines)
 
 
