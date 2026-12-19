@@ -44,6 +44,14 @@ Fixed or Changed.
   check, and `llm-sidecar models` shows the speed. `--quick` is load and
   speed only; `--show` prints what is saved. A model that was not in memory
   is unloaded again afterwards.
+- **`llm-sidecar pull NAME`: download a model with the runtime that runs
+  it.** An Ollama tag goes through `ollama pull`; a Hugging Face MLX repo
+  into the Hugging Face cache (then oMLX is restarted, with a yes, since it
+  lists models only at start); a GGUF repo through Ollama from the hub. The
+  size is read from the hub or the registry first, and the download is
+  refused if it will not fit in memory or on the disk unless `--force`.
+  With no name it lists what fits this machine. Nothing downloads without a
+  yes, or `--yes` where there is no terminal.
 - **`llm-sidecar setup`: a guided first run**, and `llm-sidecar doctor`, the
   same checks with no questions. It looks at the machine and asks only about
   what is missing: a runtime (it finds Ollama and local servers, starts oMLX

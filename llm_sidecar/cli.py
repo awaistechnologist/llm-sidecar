@@ -9,6 +9,7 @@
     llm-sidecar answer "question"  # grounded answer with citations
     llm-sidecar verify "claim"   # fact-check with citations
     llm-sidecar models           # local models scored against this machine
+    llm-sidecar pull NAME        # download a model (Ollama tag or Hugging Face repo)
     llm-sidecar bench            # measure them: load time, speed, tool calling
     llm-sidecar local            # local servers (oMLX, LM Studio…): list, detect, add
     llm-sidecar usage            # what you have spent
@@ -137,6 +138,37 @@ def _models(args) -> int:
     if not speeds:
         print("Speeds are not measured yet: llm-sidecar bench")
     return 0
+
+
+def _pull(args) -> int:
+    from . import config as config_mod, pull, setup
+
+    cfg = config_mod.load()
+    if not args.model:
+        picks = pull.suggestions(cfg)
+        if not picks:
+            print("Nothing to suggest: no runtime found to download for. See: llm-sidecar setup",
+                  file=sys.stderr)
+            return 1
+        hw = pull.hardware.probe()
+        print(f"For this machine ({hw.get('chip') or hw['system']}, "
+              f"{hw.get('total_ram_gib', '?')} GiB):\n")
+        mark = {"fits": "✓", "tight": "~"}
+        width = max(len(r["name"]) for r in picks)
+        for r in picks:
+            print(f"  {mark.get(r['verdict'], '?')} {r['name']:<{width}} {r['size_gib']:5.1f}G"
+                  f"  {r['runtime']:<6}  {r['why']}")
+        print(f"\n  llm-sidecar pull {picks[0]['name']}")
+        print("\n✓ comfortable   ~ tight. Any Ollama tag or Hugging Face repo works, not only these.")
+        return 0
+    # Without a terminal there is nobody to ask, and a download of tens of
+    # GB is not a default: it has to be asked for with --yes.
+    mode = "yes" if args.yes else "ask" if sys.stdin.isatty() else "check"
+    ui = setup.UI(mode)
+    code = pull.run(args.model, cfg, ui, force=args.force)
+    if mode == "check" and ui.later:
+        print("\nNot downloaded: there is no terminal to ask on. Add --yes.", file=sys.stderr)
+    return code
 
 
 def _bench(args) -> int:
@@ -841,6 +873,15 @@ def main(argv: list[str] | None = None) -> int:
     mods.add_argument("--suggest", action="store_true",
                       help="what to pull, based on your memory, rather than what you have")
 
+    pl = sub.add_parser("pull", help="download a model with the runtime that will run it")
+    pl.add_argument("model", nargs="?",
+                    help="an Ollama tag (qwen3.6:35b) or a Hugging Face repo "
+                         "(mlx-community/Qwen3.6-35B-A3B-4bit, or org/name-GGUF:Q4_K_M). "
+                         "Omit for suggestions that fit this machine")
+    pl.add_argument("-y", "--yes", action="store_true", help="download without asking")
+    pl.add_argument("--force", action="store_true",
+                    help="download even if it will not fit in memory or on the disk")
+
     bn = sub.add_parser("bench", help="measure your local models: load time, speed, and what they can do")
     bn.add_argument("models", nargs="*",
                     help="model ids as `llm-sidecar models` lists them (default: every local "
@@ -988,6 +1029,8 @@ def main(argv: list[str] | None = None) -> int:
         return _models(args)
     if args.cmd == "bench":
         return _bench(args)
+    if args.cmd == "pull":
+        return _pull(args)
     if args.cmd == "usage":
         args.days = args.days or None
         return _usage(args)

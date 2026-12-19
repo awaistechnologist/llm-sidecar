@@ -541,15 +541,24 @@ name says only part of it is active (`Qwen3.6-35B-A3B`, 3B of 35B) counts as
 3B for `fast`. On an M3 Max that model writes 85 tokens a second and a dense
 27B writes 17, so ranking by size alone chose the slower one.
 
-**Models are yours to install.** llm-sidecar never downloads weights. It reads
-what Ollama and your [local servers](#local-servers-omlx-mlx-lm-lm-studio)
-have and scores it against your actual memory:
+**Models are yours to install.** llm-sidecar downloads weights only when you
+ask it to, with `pull` or a yes during `setup`. It reads what Ollama and your
+[local servers](#local-servers-omlx-mlx-lm-lm-studio) have and scores it
+against your actual memory:
 
 ```bash
 llm-sidecar models              # what you have, and whether it fits
-llm-sidecar models --suggest    # what to pull, given your RAM
+llm-sidecar pull                # what is worth downloading for this machine
+llm-sidecar pull qwen3.6:35b    # an Ollama tag, or a Hugging Face repo
 llm-sidecar bench               # how fast each one is here, and what it can do
 ```
+
+`pull` works out where a name belongs: an Ollama tag goes through `ollama
+pull`, an MLX repo (`mlx-community/…`) into the Hugging Face cache that oMLX
+and mlx-lm read, a GGUF repo (`org/name-GGUF:Q4_K_M`) through Ollama from
+the hub. Before downloading it shows the size and the command, and stops if
+the model will not fit in memory or on the disk (`--force` overrides). After
+an MLX download it offers to restart oMLX, which only lists models at start.
 
 `bench` runs each model that fits and records its load time, the wait for
 the first token, how fast it reads a prompt and writes an answer, and whether
