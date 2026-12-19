@@ -25,6 +25,16 @@ Fixed or Changed.
   dashboard, usable as a locked tier. `local detect` reports what answers on
   the usual ports; nothing is routed to a server that was not added.
   `LLM_SIDECAR_LOCAL_SERVERS=name=url,…` does the same from the environment.
+- **`llm-sidecar setup`: a guided first run**, and `llm-sidecar doctor`, the
+  same checks with no questions. It looks at the machine and asks only about
+  what is missing: a runtime (it finds Ollama and local servers, starts oMLX
+  if installed, or offers to install Ollama), a model that fits your memory,
+  an embedding model, an OpenRouter key or Claude subscription, SearXNG, the
+  coding agent and its model, and starting at login. Every install or
+  download is shown as a command and needs a yes; `--yes` takes the
+  defaults, which never switch on anything that spends. It ends with one
+  real call. `install.sh` runs it, and `status` points to it when there is
+  nothing to route to.
 - **Embeddings from a local server** (`/v1/embeddings`). An embedding model
   there is found the way Ollama's are, with the same task prefixes.
 - **`llm-sidecar code --model local/<server>/<model>`**: the coding agent on
@@ -42,6 +52,10 @@ Fixed or Changed.
   model whose name gives its active parameters (`35B-A3B`) counts as that
   for the fast tier: measured, it writes five times as fast as a dense 27B
   that is smaller on disk. Other tiers still take the largest.
+- **A local model's size is remembered once a server has measured it.**
+  Before loading, oMLX can only add up files: it estimated 34 GiB for a
+  model that ran in 21, and the advisor called it too big. The measured
+  size is kept and used afterwards.
 - A local server's sizes are its own estimates until a model is loaded, and
   a server that lists ids only has them worked out from the name. Both are
   marked `~` in `llm-sidecar models` and `local`.

@@ -47,17 +47,29 @@ brew install pipx
 pipx ensurepath
 exec $SHELL
 pipx install llm-sidecar
+llm-sidecar setup
 ```
 
 On Linux use `apt install pipx` instead of brew. That is the whole install —
 no extras to remember, every door works.
+
+`setup` is the guided first run. It looks at the machine, then asks only
+about what is missing: something to run models (it finds Ollama, oMLX, LM
+Studio and the like, or offers to install Ollama), a model that fits your
+memory, an embedding model, an optional OpenRouter key or Claude
+subscription, better search, the coding agent, and whether to start at
+login. Every download or install is shown as the command it will run and
+needs a yes; anything you decline is listed at the end to run later. It
+finishes with one real call, so you know it works. `llm-sidecar doctor` runs
+the same checks with no questions, and `setup --yes` takes the defaults.
 
 The third line matters: `pipx ensurepath` edits your shell config, and cannot
 change a shell that is already running. `exec $SHELL` reloads it. Without that
 you get `command not found: llm-sidecar` even though the install succeeded.
 
 Add an OpenRouter key if you want free cloud models. Without one it runs
-entirely on [Ollama](https://ollama.com).
+entirely on local models: [Ollama](https://ollama.com), or a
+[local server](#local-servers-omlx-mlx-lm-lm-studio) such as oMLX.
 
 ```bash
 llm-sidecar config key sk-or-your-key --save

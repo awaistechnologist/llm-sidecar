@@ -581,3 +581,17 @@ def test_a_plain_server_is_not_offered_an_embedding_model_for_chat(fake, cfg):
     assert rows == {"mlx-community/bge-small-en-v1.5-bf16": "embedding",
                     "intfloat/e5-base": "embedding", "llama-3.2-3B-8bit": "chat"}
     assert [m.id for m in local.models(cfg) if "/plain/" in m.id] == ["local/plain/llama-3.2-3B-8bit"]
+
+
+def test_a_size_measured_while_loaded_is_used_after_the_model_is_unloaded(fake, cfg):
+    """oMLX estimated 34 GiB for a model that ran in 22: the estimate said
+    too big, the measurement said it fits."""
+    srv = local.server(cfg, "omlx")
+    assert {r["name"]: r for r in local.listing(srv)}["qwen4-35b"]["size_bytes"] == 22 * GIB
+    for m in fake.status:
+        if m["id"] == "qwen4-35b":
+            m.update(loaded=False, actual_size=None, resident_estimated_size=37 * GIB)
+    row = {r["name"]: r for r in local.listing(srv)}["qwen4-35b"]
+    assert row["size_bytes"] == 22 * GIB and row["size_estimated"] is False and row["loaded"] is False
+    # A model never seen loaded keeps the server's estimate.
+    assert {r["name"]: r for r in local.listing(srv)}["Qwen3.8-27B-4bit"]["size_estimated"] is True

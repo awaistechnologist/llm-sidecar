@@ -25,6 +25,7 @@ used when present and their absence is normal.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -33,7 +34,7 @@ from urllib.parse import quote, urlparse
 
 import httpx
 
-from .config import Config
+from .config import CACHE_DIR, Config
 from .types import ModelInfo, SidecarError
 
 logger = logging.getLogger("llm_sidecar.local")
@@ -250,6 +251,33 @@ def _same_file(a: str | None) -> str | None:
         return a
 
 
+# What each model occupied the last time a server reported it loaded.
+#
+# Before a model is loaded oMLX can only add up its files, and for a model
+# it will partly keep on disk that is far off: Qwen4-35B was estimated at
+# 34 GiB, called too big for a 36 GB machine, and then ran in 21. A size
+# that was measured once is better than an estimate every time after.
+_SIZES_FILE = CACHE_DIR / "local-model-sizes.json"
+
+
+def _measured() -> dict:
+    try:
+        data = json.loads(_SIZES_FILE.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _remember(sizes: dict) -> None:
+    try:
+        _SIZES_FILE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = _SIZES_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(sizes), encoding="utf-8")
+        tmp.replace(_SIZES_FILE)
+    except OSError:
+        logger.debug("could not save measured model sizes", exc_info=True)
+
+
 def listing(srv: Server, timeout: float = 2.0) -> list[dict] | None:
     """Every model a server offers, or None when it does not answer.
 
@@ -307,6 +335,18 @@ def listing(srv: Server, timeout: float = 2.0) -> list[dict] | None:
                     keep, drop = row["name"], first
                 seen[key] = keep
                 rows.pop(drop, None)
+
+    known = _measured()
+    learned = False
+    for row in rows.values():
+        key = f"{srv.url}|{row['name']}"
+        if not row["size_estimated"]:
+            if known.get(key) != row["size_bytes"]:
+                known[key], learned = row["size_bytes"], True
+        elif key in known:
+            row.update(size_bytes=int(known[key]), size_estimated=False)
+    if learned:
+        _remember(known)
     return list(rows.values())
 
 

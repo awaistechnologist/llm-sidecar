@@ -1,5 +1,7 @@
 """Command line entry point.
 
+    llm-sidecar setup            # guided first run: asks what it needs to
+    llm-sidecar doctor           # the same checks, no questions
     llm-sidecar serve            # OpenAI-compatible daemon on :4001
     llm-sidecar mcp              # MCP server on stdio
     llm-sidecar status           # what's configured and reachable
@@ -71,7 +73,8 @@ def _status() -> int:
     print(f"daemon would be: http://{sc.config.daemon_host}:{sc.config.daemon_port}/v1")
 
     if not s["cloud_configured"] and not s["local_models"] and not cc.get("models"):
-        print("\nNothing to route to. Any one of these fixes it:", file=sys.stderr)
+        print("\nNothing to route to. `llm-sidecar setup` walks through it, or any "
+              "one of these fixes it:", file=sys.stderr)
         print("  install Ollama                      (local, free)", file=sys.stderr)
         print("  llm-sidecar local add NAME URL      (oMLX, LM Studio, mlx-lm…; local, free)",
               file=sys.stderr)
@@ -757,6 +760,11 @@ def main(argv: list[str] | None = None) -> int:
     srv.add_argument("--port", type=int, default=None)
     sub.add_parser("mcp", help="run the MCP server on stdio")
     sub.add_parser("status", help="show what is configured and reachable")
+    su = sub.add_parser("setup", help="guided first run: finds what you have and asks about the rest")
+    su.add_argument("-y", "--yes", action="store_true",
+                    help="take every default without asking (downloads and installs included)")
+    su.add_argument("--check", action="store_true", help="report only; same as `doctor`")
+    sub.add_parser("doctor", help="check the install and say how to fix what is missing")
 
     mods = sub.add_parser("models", help="local models scored against this machine's memory")
     mods.add_argument("--context", type=int, default=8000, help="context length to budget for")
@@ -893,6 +901,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "status":
         return _status()
+    if args.cmd in ("setup", "doctor"):
+        from . import setup
+        check = args.cmd == "doctor" or args.check
+        return setup.run("check" if check else "yes" if args.yes else "ask")
     if args.cmd == "models":
         return _models(args)
     if args.cmd == "usage":
