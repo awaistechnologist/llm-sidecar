@@ -1,0 +1,64 @@
+{
+ "model": "mlx-community/Qwen3.6-27B-4bit",
+ "place": "Tensor:MlxRing",
+ "before": {
+  "used_gib": 9.5,
+  "avail_gib": 26.5,
+  "wired_gib": 3.3,
+  "compressed_gib": 2.6,
+  "swap_gib": 0.95,
+  "pressure_free_pct": 83
+ },
+ "node_mem_before": {
+  "laptop-b": 28.7,
+  "laptop-a": 26.5
+ },
+ "variants": [
+  {
+   "tag": "nothink",
+   "extra": {
+    "enable_thinking": false
+   },
+   "speed": {
+    "ttft_s": 0.77,
+    "gen_tok_s": 19.1,
+    "tokens": 685,
+    "secs": 36.6
+   }
+  }
+ ],
+ "nodes": [
+  "laptop-a",
+  "laptop-b"
+ ],
+ "load_ok": true,
+ "load_secs": 10,
+ "loaded": {
+  "used_gib": 18.9,
+  "avail_gib": 17.1,
+  "wired_gib": 12.0,
+  "compressed_gib": 2.7,
+  "swap_gib": 0.95,
+  "pressure_free_pct": 57
+ },
+ "node_mem_loaded": {
+  "laptop-b": 18.8,
+  "laptop-a": 17.0
+ },
+ "after": {
+  "used_gib": 19.4,
+  "avail_gib": 16.6,
+  "wired_gib": 12.6,
+  "compressed_gib": 2.7,
+  "swap_gib": 0.95,
+  "pressure_free_pct": 56
+ },
+ "unloaded": {
+  "used_gib": 9.1,
+  "avail_gib": 26.9,
+  "wired_gib": 3.1,
+  "compressed_gib": 2.7,
+  "swap_gib": 0.95,
+  "pressure_free_pct": 83
+ }
+}

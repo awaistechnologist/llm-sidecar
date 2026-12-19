@@ -1,0 +1,197 @@
+{
+ "model": "mlx-community/gemma-4-31b-it-4bit",
+ "place": "local",
+ "before": {
+  "used_gib": 11.7,
+  "avail_gib": 24.3,
+  "wired_gib": 3.2,
+  "compressed_gib": 2.8,
+  "swap_gib": 0.59,
+  "pressure_free_pct": 82
+ },
+ "node_mem_before": {
+  "laptop-b": 5.3,
+  "laptop-a": 24.3
+ },
+ "variants": [
+  {
+   "tag": "default",
+   "extra": {},
+   "speed": {
+    "ttft_s": 1.22,
+    "gen_tok_s": 14.7,
+    "tokens": 700,
+    "secs": 48.9
+   },
+   "items": [
+    {
+     "item": "math-arith",
+     "ok": false,
+     "secs": 245.1,
+     "timed_out": true,
+     "think_chars": 5486,
+     "answer_tail": ""
+    },
+    {
+     "item": "math-word",
+     "ok": true,
+     "secs": 116.8,
+     "timed_out": false,
+     "think_chars": 2371,
+     "answer_tail": "3}{120} + \\frac{2}{120} - \\frac{1}{120} = \\frac{4}{120} = \\frac{1}{30}$ tank/min.\n*   Time to fill: $1 \\div \\frac{1}{30} = 30\\text{ minutes}$.\n\nFinal answer: 30"
+    },
+    {
+     "item": "math-prob",
+     "ok": true,
+     "secs": 206.2,
+     "timed_out": false,
+     "think_chars": 4399,
+     "answer_tail": "6 + 3 + 3 = 27$.\n\nThe probability is the ratio of favorable outcomes to total outcomes:\n$$\\text{Probability} = \\frac{27}{216} = \\frac{1}{8}$$\n\nFinal answer: 1/8"
+    },
+    {
+     "item": "math-modular",
+     "ok": false,
+     "secs": 245.1,
+     "timed_out": true,
+     "think_chars": 6366,
+     "answer_tail": ""
+    },
+    {
+     "item": "logic-order",
+     "ok": true,
+     "secs": 56.5,
+     "timed_out": false,
+     "think_chars": 1481,
+     "answer_tail": "ter Dee? Yes (2nd vs 1st).\n- Cy finished before Ana? Yes (2nd vs 3rd).\n- Eli finished last? Yes (5th).\n\nThe person who finished third is Ana.\n\nFinal answer: Ana"
+    },
+    {
+     "item": "logic-knights",
+     "ok": true,
+     "secs": 75.2,
+     "timed_out": false,
+     "think_chars": 2025,
+     "answer_tail": "type as A.\n    *   Thus, C must be a knave.\n\nIn both possible scenarios (whether A is a knight or a knave), C always ends up being a knave.\n\nFinal answer: knave"
+    },
+    {
+     "item": "logic-trick",
+     "ok": true,
+     "secs": 10.4,
+     "timed_out": false,
+     "think_chars": 448,
+     "answer_tail": "I have 3 apples today.\n\nFinal answer: 3"
+    },
+    {
+     "item": "count-letters",
+     "ok": true,
+     "secs": 40.6,
+     "timed_out": false,
+     "think_chars": 967,
+     "answer_tail": "r's)\n2.  **raspberry**: **r**-a-s-p-b-e-**r**-**r**-y (3 'r's)\n3.  **cranberry**: c-**r**-a-n-b-e-**r**-**r**-y (3 'r's)\n\nTotal: 3 + 3 + 3 = 9.\n\nFinal answer: 9"
+    },
+    {
+     "item": "spatial",
+     "ok": true,
+     "secs": 78.1,
+     "timed_out": false,
+     "think_chars": 1914,
+     "answer_tail": "  Total cubes: $8 + 24 + 24 + 8 = 64$.\n    *   Since the total matches the $4 \\times 4 \\times 4 = 64$ small cubes, the calculation is correct.\n\nFinal answer: 24"
+    },
+    {
+     "item": "science",
+     "ok": true,
+     "secs": 100.6,
+     "timed_out": false,
+     "think_chars": 2212,
+     "answer_tail": "al value:**\n$$\\sqrt{98} \\approx 9.89949\\text{ m/s}$$\n\n**6. Round to one decimal place:**\nRounding $9.89949$ to one decimal place gives $9.9$.\n\nFinal answer: 9.9"
+    },
+    {
+     "item": "knowledge",
+     "ok": true,
+     "secs": 10.9,
+     "timed_out": false,
+     "think_chars": 310,
+     "answer_tail": "The element with atomic number 74 is Tungsten, and its chemical symbol is W.\n\nFinal answer: Tungsten, W"
+    },
+    {
+     "item": "instruction",
+     "ok": true,
+     "secs": 69.7,
+     "timed_out": false,
+     "think_chars": 2901,
+     "answer_tail": "the tiger took ten toys"
+    },
+    {
+     "item": "json",
+     "ok": true,
+     "secs": 44.6,
+     "timed_out": false,
+     "think_chars": 1173,
+     "answer_tail": "{\n  \"primes\": [83, 89, 97, 101, 103, 107, 109],\n  \"count\": 7\n}"
+    },
+    {
+     "item": "code-intervals",
+     "ok": true,
+     "secs": 65.6,
+     "timed_out": false,
+     "think_chars": 2300,
+     "answer_tail": "e by updating the end time\n            # to the maximum end time seen so far.\n            merged[-1][1] = max(merged[-1][1], interval[1])\n\n    return merged\n```"
+    },
+    {
+     "item": "code-lru",
+     "ok": true,
+     "secs": 68.6,
+     "timed_out": false,
+     "think_chars": 2523,
+     "answer_tail": " If capacity is exceeded, remove the first item (least recently used)\n        if len(self.cache) > self.capacity:\n            self.cache.popitem(last=False)\n```"
+    },
+    {
+     "item": "code-bug",
+     "ok": true,
+     "secs": 96.1,
+     "timed_out": false,
+     "think_chars": 2987,
+     "answer_tail": "```python\ndef fib(n):\n    a, b = 0, 1\n    for _ in range(n):\n        a, b = b, a + b\n    return a\n```"
+    }
+   ],
+   "score": 14,
+   "total": 16,
+   "total_secs": 1530,
+   "median_secs": 72.5,
+   "max_secs": 245.1,
+   "timeouts": 2
+  }
+ ],
+ "nodes": [
+  "laptop-a"
+ ],
+ "load_ok": true,
+ "load_secs": 0,
+ "loaded": {
+  "used_gib": 11.7,
+  "avail_gib": 24.3,
+  "wired_gib": 3.2,
+  "compressed_gib": 2.8,
+  "swap_gib": 0.59,
+  "pressure_free_pct": 82
+ },
+ "node_mem_loaded": {
+  "laptop-b": 5.3,
+  "laptop-a": 24.3
+ },
+ "after": {
+  "used_gib": 28.4,
+  "avail_gib": 7.6,
+  "wired_gib": 21.8,
+  "compressed_gib": 3.4,
+  "swap_gib": 0.58,
+  "pressure_free_pct": 28
+ },
+ "unloaded": {
+  "used_gib": 9.4,
+  "avail_gib": 26.6,
+  "wired_gib": 3.1,
+  "compressed_gib": 3.2,
+  "swap_gib": 0.58,
+  "pressure_free_pct": 82
+ }
+}

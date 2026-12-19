@@ -1,0 +1,354 @@
+{
+ "model": "mlx-community/Qwen3.6-27B-8bit",
+ "place": "Tensor:MlxRing",
+ "sets": [
+  "general",
+  "coding",
+  "tools"
+ ],
+ "before": {
+  "used_gib": 9.3,
+  "avail_gib": 26.7,
+  "wired_gib": 3.2,
+  "compressed_gib": 1.3,
+  "swap_gib": 1.95,
+  "pressure_free_pct": 87
+ },
+ "node_mem_before": {
+  "laptop-b": 28.3,
+  "laptop-a": 26.7
+ },
+ "variants": [
+  {
+   "tag": "nothink",
+   "extra": {
+    "enable_thinking": false
+   },
+   "speed": {
+    "ttft_s": 0.94,
+    "gen_tok_s": 13.6,
+    "tokens": 700,
+    "secs": 52.5
+   },
+   "general": {
+    "items": [
+     {
+      "item": "math-arith",
+      "ok": true,
+      "secs": 81.6,
+      "timed_out": false,
+      "answer_tail": "7$\n$= 43,898,853 - 4,000 - 567$\n$= 43,894,853 - 567$\n$= 43,894,286$\n\nThe calculation is correct.\n\nFinal answer: 43894286"
+     },
+     {
+      "item": "math-word",
+      "ok": true,
+      "secs": 58.1,
+      "timed_out": false,
+      "answer_tail": "$\n\nIf the net rate is $\\frac{1}{30}$ of the tank per minute, it takes 30 minutes to fill 1 whole tank.\n\nFinal answer: 30"
+     },
+     {
+      "item": "math-prob",
+      "ok": true,
+      "secs": 138.4,
+      "timed_out": false,
+      "answer_tail": ": $27 \\times 8 = (20 + 7) \\times 8 = 160 + 56 = 216$)\n\nSo, the reduced fraction is:\n$$ \\frac{1}{8} $$\n\nFinal answer: 1/8"
+     },
+     {
+      "item": "math-modular",
+      "ok": true,
+      "secs": 74.3,
+      "timed_out": false,
+      "answer_tail": "So,\n$$ -27 \\equiv 12 \\pmod{13} $$\n\n**Conclusion**\nThe remainder when $7^{222}$ is divided by 13 is 12.\n\nFinal answer: 12"
+     },
+     {
+      "item": "logic-order",
+      "ok": true,
+      "secs": 31.1,
+      "timed_out": false,
+      "answer_tail": "tify the third place finisher:**\n    According to the order derived above, Ana finished in 3rd place.\n\nFinal answer: Ana"
+     },
+     {
+      "item": "logic-knights",
+      "ok": true,
+      "secs": 33.8,
+      "timed_out": false,
+      "answer_tail": "ave.\n- Therefore, C must be a **Knave**.\n\n**Conclusion:**\nIn both possible scenarios, C is a knave.\n\nFinal answer: knave"
+     },
+     {
+      "item": "logic-trick",
+      "ok": true,
+      "secs": 5.3,
+      "timed_out": false,
+      "answer_tail": " eating 2 apples yesterday is past tense and does not change the fact that you currently have 3 apples.\n\nFinal answer: 3"
+     },
+     {
+      "item": "count-letters",
+      "ok": true,
+      "secs": 14.0,
+      "timed_out": false,
+      "answer_tail": "3.  **cranberry**:\n    *   c-**r**-a-n-b-e-**r**-**r**-y\n    *   Count: 3\n\nTotal count = 3 + 3 + 3 = 9.\n\nFinal answer: 9"
+     },
+     {
+      "item": "spatial",
+      "ok": true,
+      "secs": 51.0,
+      "timed_out": false,
+      "answer_tail": "24 + 24 + 8 = 64$. The calculation holds.\n\nThe number of small cubes with exactly two red faces is 24.\n\nFinal answer: 24"
+     },
+     {
+      "item": "science",
+      "ok": true,
+      "secs": 42.3,
+      "timed_out": false,
+      "answer_tail": "\nThe second decimal digit is 9, so we round up the first decimal digit.\n$$v \\approx 9.9 \\text{ m/s}$$\n\nFinal answer: 9.9"
+     },
+     {
+      "item": "knowledge",
+      "ok": true,
+      "secs": 4.3,
+      "timed_out": false,
+      "answer_tail": " 74 is **Tungsten**. Its chemical symbol is **W** (derived from its German name, *Wolfram*).\n\nFinal answer: Tungsten (W)"
+     },
+     {
+      "item": "instruction",
+      "ok": true,
+      "secs": 1.5,
+      "timed_out": false,
+      "answer_tail": "the tiny turtle took time"
+     },
+     {
+      "item": "json",
+      "ok": true,
+      "secs": 3.6,
+      "timed_out": false,
+      "answer_tail": "{\"primes\":[83,89,97,101,103,107,109],\"count\":7}"
+     },
+     {
+      "item": "code-intervals",
+      "ok": true,
+      "secs": 11.9,
+      "timed_out": false,
+      "answer_tail": "ed[-1] = [last[0], max(last[1], current[1])]\n        else:\n            merged.append(current)\n    \n    return merged\n```"
+     },
+     {
+      "item": "code-lru",
+      "ok": true,
+      "secs": 16.0,
+      "timed_out": false,
+      "answer_tail": ") > self.capacity:\n            # Pop the first item (least recently used)\n            self.cache.popitem(last=False)\n```"
+     },
+     {
+      "item": "code-bug",
+      "ok": false,
+      "secs": 5.8,
+      "timed_out": false,
+      "answer_tail": "(n):\n    if n == 0:\n        return 0\n    a, b = 0, 1\n    for _ in range(n - 1):\n        a, b = b, a + b\n    return a\n```"
+     }
+    ],
+    "score": 15,
+    "total": 16,
+    "total_secs": 573,
+    "median_secs": 23.6,
+    "max_secs": 138.4,
+    "timeouts": 0
+   },
+   "coding": {
+    "items": [
+     {
+      "item": "rpn",
+      "ok": true,
+      "secs": 12.4,
+      "timed_out": false,
+      "answer_tail": "zero\n                stack.append(int(a / b))\n        else:\n            stack.append(int(token))\n    return stack[0]\n```"
+     },
+     {
+      "item": "palindrome",
+      "ok": true,
+      "secs": 21.6,
+      "timed_out": false,
+      "answer_tail": "_len:\n                start = start_even\n                max_len = len_even\n    \n    return s[start:start + max_len]\n```"
+     },
+     {
+      "item": "topk",
+      "ok": true,
+      "secs": 20.9,
+      "timed_out": false,
+      "answer_tail": "ency descending, then word ascending\n    unique_words.sort(key=lambda w: (-count[w], w))\n    return unique_words[:k]\n```"
+     },
+     {
+      "item": "roman",
+      "ok": true,
+      "secs": 24.2,
+      "timed_out": false,
+      "answer_tail": "lue:\n            total -= value\n        else:\n            total += value\n        prev_value = value\n    return total\n```"
+     },
+     {
+      "item": "dijkstra",
+      "ok": true,
+      "secs": 11.5,
+      "timed_out": false,
+      "answer_tail": "       distances[neighbor] = distance\n                heapq.heappush(pq, (distance, neighbor))\n\n    return distances\n```"
+     },
+     {
+      "item": "duration",
+      "ok": true,
+      "secs": 27.9,
+      "timed_out": false,
+      "answer_tail": "    i += 1\n    \n    if last_unit_idx == -1:\n        raise ValueError(\"No units found\")\n    \n    return total_seconds\n```"
+     },
+     {
+      "item": "trie",
+      "ok": true,
+      "secs": 55.5,
+      "timed_out": false,
+      "answer_tail": " any word, remove it\n        if not child.children and not child.is_end_of_word:\n            del node.children[char]\n```"
+     },
+     {
+      "item": "editdist",
+      "ok": true,
+      "secs": 17.3,
+      "timed_out": false,
+      "answer_tail": "     else:\n                dp[i][j] = 1 + min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1])\n    \n    return dp[m][n]\n```"
+     },
+     {
+      "item": "spiral",
+      "ok": true,
+      "secs": 22.1,
+      "timed_out": false,
+      "answer_tail": "(bottom, top - 1, -1):\n                result.append(matrix[row][left])\n            left += 1\n    \n    return result\n```"
+     },
+     {
+      "item": "calc",
+      "ok": true,
+      "secs": 76.9,
+      "timed_out": false,
+      "answer_tail": "           raise ValueError(f\"Invalid number: '{num_str}'\")\n    \n    parser = Parser(expr)\n    return parser.parse()\n```"
+     },
+     {
+      "item": "nqueens",
+      "ok": true,
+      "secs": 15.4,
+      "timed_out": false,
+      "answer_tail": "           diag1.remove(d1)\n            diag2.remove(d2)\n    \n    backtrack(0, set(), set(), set())\n    return count\n```"
+     },
+     {
+      "item": "toposort",
+      "ok": true,
+      "secs": 18.5,
+      "timed_out": false,
+      "answer_tail": " If we haven't included all nodes, there's a cycle\n    if len(result) != n:\n        return []\n    \n    return result\n```"
+     },
+     {
+      "item": "bsearch-bug",
+      "ok": true,
+      "secs": 7.3,
+      "timed_out": false,
+      "answer_tail": "lo + hi) // 2\n        if xs[mid] < target:\n            lo = mid + 1\n        else:\n            hi = mid\n    return lo\n```"
+     },
+     {
+      "item": "tokenbucket",
+      "ok": true,
+      "secs": 13.1,
+      "timed_out": false,
+      "answer_tail": " self.tokens >= cost:\n            self.tokens -= cost\n            return True\n        else:\n            return False\n```"
+     },
+     {
+      "item": "flatten",
+      "ok": true,
+      "secs": 17.2,
+      "timed_out": false,
+      "answer_tail": "obj, dict) or isinstance(obj, list):\n        _flatten(obj, \"\")\n    else:\n        result[\"\"] = obj\n\n    return result\n```"
+     },
+     {
+      "item": "lru-ttl",
+      "ok": true,
+      "secs": 44.1,
+      "timed_out": false,
+      "answer_tail": "ms():\n                if current_time - set_time < self.ttl:\n                    count += 1\n            return count\n```"
+     }
+    ],
+    "score": 16,
+    "total": 16,
+    "total_secs": 406,
+    "median_secs": 19.7,
+    "max_secs": 76.9,
+    "timeouts": 0
+   },
+   "tools": {
+    "items": [
+     {
+      "item": "run-tests",
+      "ok": true,
+      "secs": 5.1,
+      "got": "[{\"n\": \"run_command\", \"a\": {\"command\": \"pytest -q\"}}]"
+     },
+     {
+      "item": "write-file",
+      "ok": true,
+      "secs": 6.4,
+      "got": "[{\"n\": \"write_file\", \"a\": {\"content\": \"print(\\\"hello world\\\")\\n\", \"path\": \"hello.py\"}}]"
+     },
+     {
+      "item": "no-tool",
+      "ok": true,
+      "secs": 3.5,
+      "got": "Hypertext Transfer Protocol"
+     },
+     {
+      "item": "read-then-answer",
+      "ok": true,
+      "secs": 8.0,
+      "got": "step1=True final=The version number declared in `pyproject.toml` is **3.14.7**."
+     },
+     {
+      "item": "read-fix-write",
+      "ok": true,
+      "secs": 17.5,
+      "got": "step1=True wrote=True"
+     }
+    ],
+    "score": 5,
+    "total": 5,
+    "total_secs": 40
+   }
+  }
+ ],
+ "nodes": [
+  "laptop-a",
+  "laptop-b"
+ ],
+ "load_ok": true,
+ "load_secs": 30,
+ "loaded": {
+  "used_gib": 24.8,
+  "avail_gib": 11.2,
+  "wired_gib": 18.9,
+  "compressed_gib": 1.7,
+  "swap_gib": 1.95,
+  "pressure_free_pct": 41
+ },
+ "node_mem_loaded": {
+  "laptop-b": 11.8,
+  "laptop-a": 11.2
+ },
+ "after": {
+  "used_gib": 25.9,
+  "avail_gib": 10.1,
+  "wired_gib": 19.3,
+  "compressed_gib": 1.4,
+  "swap_gib": 1.94,
+  "pressure_free_pct": 41
+ },
+ "node_mem_after": {
+  "laptop-b": 11.3,
+  "laptop-a": 10.1
+ },
+ "unloaded": {
+  "used_gib": 9.2,
+  "avail_gib": 26.8,
+  "wired_gib": 3.1,
+  "compressed_gib": 1.3,
+  "swap_gib": 1.94,
+  "pressure_free_pct": 87
+ }
+}

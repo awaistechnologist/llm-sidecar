@@ -1,0 +1,191 @@
+{
+ "model": "mlx-community/Qwen3.6-27B-4bit",
+ "tag": "default",
+ "before": {
+  "used_gib": 12.4,
+  "avail_gib": 23.6,
+  "wired_gib": 3.4,
+  "compressed_gib": 3.3,
+  "swap_gib": 0.0,
+  "pressure_free_pct": 80
+ },
+ "load_ok": true,
+ "load_secs": 30.438522338867188,
+ "loaded": {
+  "used_gib": 25.4,
+  "avail_gib": 10.6,
+  "wired_gib": 19.1,
+  "compressed_gib": 3.9,
+  "swap_gib": 0.61,
+  "pressure_free_pct": 34
+ },
+ "speed": {
+  "ttft_s": 1.02,
+  "gen_tok_s": 16.7,
+  "completion_tokens": 700,
+  "usage": {
+   "prompt_tokens": 25,
+   "completion_tokens": 700,
+   "total_tokens": 725,
+   "prompt_tokens_details": {
+    "cached_tokens": 0,
+    "audio_tokens": 0
+   },
+   "completion_tokens_details": {
+    "reasoning_tokens": 699,
+    "audio_tokens": 0,
+    "accepted_prediction_tokens": 0,
+    "rejected_prediction_tokens": 0
+   }
+  }
+ },
+ "items": [
+  {
+   "item": "math-arith",
+   "ok": true,
+   "secs": 248.4,
+   "answer_tail": "sion step-by-step:\n\n1. **Multiply first:**  \n   4873 \u00d7 9261 = 45,128,853\n\n2. **Subtract next:**  \n   45,128,853 \u2212 1,234,567 = 43,894,286\n\nFinal answer: 43894286",
+   "think_chars": 7656,
+   "tokens": 3687
+  },
+  {
+   "item": "math-word",
+   "ok": true,
+   "secs": 145.7,
+   "answer_tail": "adds 60 L/min, Pipe B adds 40 L/min, and the drain removes 20 L/min, giving a net gain of 80 L/min. \\( 2400 \\div 80 = 30 \\) minutes.)*\n\nFinal answer: 30 minutes",
+   "think_chars": 6007,
+   "tokens": 2352
+  },
+  {
+   "item": "math-prob",
+   "ok": true,
+   "secs": 286.1,
+   "answer_tail": "$$216 \\div 27 = 8$$\n\nAlternatively, dividing by 9 first:\n$$\\frac{27}{216} = \\frac{3}{24}$$\nThen dividing by 3:\n$$\\frac{3}{24} = \\frac{1}{8}$$\n\nFinal answer: 1/8",
+   "think_chars": 9812,
+   "tokens": 4744
+  },
+  {
+   "item": "math-modular",
+   "ok": false,
+   "secs": 363.3,
+   "answer_tail": "a",
+   "think_chars": 12152,
+   "tokens": 6000
+  },
+  {
+   "item": "logic-order",
+   "ok": true,
+   "secs": 83.8,
+   "answer_tail": "sitions 1 through 4 in that exact order. This gives us:\n- 1st: Dee\n- 2nd: Cy\n- 3rd: Ana\n- 4th: Ben\n- 5th: Eli\n\nTherefore, Ana finished third.\n\nFinal answer: Ana",
+   "think_chars": 3950,
+   "tokens": 1400
+  },
+  {
+   "item": "logic-knights",
+   "ok": true,
+   "secs": 133.7,
+   "answer_tail": "at A and C are the same type. Since A is a knave, C must also be a knave.\n\nIn both possible scenarios, C consistently comes out as a knave.\n\nFinal answer: knave",
+   "think_chars": 6621,
+   "tokens": 2221
+  },
+  {
+   "item": "logic-trick",
+   "ok": true,
+   "secs": 31.5,
+   "answer_tail": "ve today is directly stated in your first sentence: you have 3 apples. What happened yesterday doesn't change the amount you currently possess.\n\nFinal answer: 3",
+   "think_chars": 1903,
+   "tokens": 520
+  },
+  {
+   "item": "count-letters",
+   "ok": true,
+   "secs": 78.4,
+   "answer_tail": "The letter 'r' appears 3 times in \"strawberry\", 3 times in \"raspberry\", and 3 times in \"cranberry\".\n\nFinal answer: 9",
+   "think_chars": 3615,
+   "tokens": 1319
+  },
+  {
+   "item": "spatial",
+   "ok": true,
+   "secs": 72.6,
+   "answer_tail": ", so each edge contributes `4 - 2 = 2` small cubes with exactly two red faces.\nSince a cube has 12 edges:\n`12 edges \u00d7 2 cubes/edge = 24 cubes`\n\nFinal answer: 24",
+   "think_chars": 3134,
+   "tokens": 1212
+  },
+  {
+   "item": "science",
+   "ok": true,
+   "secs": 213.5,
+   "answer_tail": "5. Round to one decimal place:**\nThe second decimal digit is 9, so we round the first decimal digit (8) up to 9.\n$$v \\approx 9.9\\text{ m/s}$$\n\nFinal answer: 9.9",
+   "think_chars": 8112,
+   "tokens": 3485
+  },
+  {
+   "item": "knowledge",
+   "ok": true,
+   "secs": 28.1,
+   "answer_tail": "The element with atomic number 74 is **tungsten** (also historically known as wolfram), and its chemical symbol is **W**.\n\nFinal answer: Tungsten (W)",
+   "think_chars": 1442,
+   "tokens": 455
+  },
+  {
+   "item": "instruction",
+   "ok": true,
+   "secs": 157.5,
+   "answer_tail": "they take two trips tomorrow",
+   "think_chars": 9022,
+   "tokens": 2596
+  },
+  {
+   "item": "json",
+   "ok": true,
+   "secs": 145.4,
+   "answer_tail": "{\"primes\": [83, 89, 97, 101, 103, 107, 109], \"count\": 7}",
+   "think_chars": 5558,
+   "tokens": 2383
+  },
+  {
+   "item": "code-intervals",
+   "ok": true,
+   "secs": 189.6,
+   "answer_tail": "1]:\n            merged[-1] = [merged[-1][0], max(merged[-1][1], current[1])]\n        else:\n            merged.append(current)\n            \n    return merged\n```",
+   "think_chars": 10406,
+   "tokens": 3136
+  },
+  {
+   "item": "code-lru",
+   "ok": true,
+   "secs": 238.6,
+   "answer_tail": "add_to_head(new_node)\n            if len(self.cache) > self.capacity:\n                removed = self._pop_tail()\n                del self.cache[removed.key]\n```",
+   "think_chars": 14518,
+   "tokens": 4015
+  },
+  {
+   "item": "code-bug",
+   "ok": true,
+   "secs": 106.9,
+   "answer_tail": "```python\ndef fib(n):\n    a, b = 0, 1\n    for _ in range(n):\n        a, b = b, a + b\n    return a\n```",
+   "think_chars": 5139,
+   "tokens": 1819
+  }
+ ],
+ "score": 15,
+ "total": 16,
+ "eval_secs": 2523,
+ "after": {
+  "used_gib": 26.6,
+  "avail_gib": 9.4,
+  "wired_gib": 18.9,
+  "compressed_gib": 3.2,
+  "swap_gib": 0.59,
+  "pressure_free_pct": 36
+ },
+ "unloaded": {
+  "used_gib": 10.3,
+  "avail_gib": 25.7,
+  "wired_gib": 3.2,
+  "compressed_gib": 2.9,
+  "swap_gib": 0.59,
+  "pressure_free_pct": 82
+ }
+}

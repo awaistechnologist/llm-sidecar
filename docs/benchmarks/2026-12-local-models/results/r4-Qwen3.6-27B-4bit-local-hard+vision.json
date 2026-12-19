@@ -1,0 +1,259 @@
+{
+ "model": "mlx-community/Qwen3.6-27B-4bit",
+ "place": "local",
+ "sets": [
+  "hard",
+  "vision"
+ ],
+ "before": {
+  "used_gib": 8.9,
+  "avail_gib": 27.1,
+  "wired_gib": 3.3,
+  "compressed_gib": 0.6,
+  "swap_gib": 3.91,
+  "pressure_free_pct": 88
+ },
+ "node_mem_before": {
+  "laptop-b": 30.2,
+  "laptop-a": 27.1
+ },
+ "variants": [
+  {
+   "tag": "nothink",
+   "extra": {
+    "enable_thinking": false
+   },
+   "speed": {
+    "ttft_s": 0.91,
+    "gen_tok_s": 17.4,
+    "tokens": 667,
+    "secs": 39.2
+   },
+   "hard": {
+    "items": [
+     {
+      "item": "regex",
+      "ok": false,
+      "secs": 109.3,
+      "timed_out": false,
+      "answer_tail": "match(parsed, text)\n    except Exception:\n        # If parsing fails or any error, return False\n        return False\n```"
+     },
+     {
+      "item": "json",
+      "ok": false,
+      "secs": 126.2,
+      "timed_out": false,
+      "answer_tail": "str)\n            else:\n                return int(num_str)\n    \n    parser = JSONParser(s)\n    return parser.parse()\n```"
+     },
+     {
+      "item": "expr",
+      "ok": false,
+      "secs": 142.2,
+      "timed_out": false,
+      "answer_tail": "  \n        return tokens\n    \n    tokens = tokenize(expr)\n    parser = Parser(tokens, env)\n    return parser.parse()\n```"
+     },
+     {
+      "item": "sudoku",
+      "ok": true,
+      "secs": 52.3,
+      "timed_out": false,
+      "answer_tail": ", c)\n        \n        return False\n    \n    if solve_recursive():\n        return board\n    else:\n        return None\n```"
+     },
+     {
+      "item": "skyline",
+      "ok": false,
+      "secs": 73.6,
+      "timed_out": false,
+      "answer_tail": "lt or result[-1][1] != current_max_height:\n            result.append((x, current_max_height))\n    \n    return result\n```"
+     },
+     {
+      "item": "lfu",
+      "ok": true,
+      "secs": 34.1,
+      "timed_out": false,
+      "answer_tail": " self.key_to_freq[key] = 1\n        self.freq_to_keys[1][key] = None\n        self.min_freq = 1\n        self.size += 1\n```"
+     },
+     {
+      "item": "wis",
+      "ok": true,
+      "secs": 43.3,
+      "timed_out": false,
+      "answer_tail": "]  # jump to the last compatible job\n    \n    selected_indices.sort()\n    \n    return (max_profit, selected_indices)\n```"
+     },
+     {
+      "item": "decmul",
+      "ok": false,
+      "secs": 59.7,
+      "timed_out": false,
+      "answer_tail": "   if sign == -1 and digits_result != '0':\n        digits_result = '-' + digits_result\n    \n    return digits_result\n```"
+     },
+     {
+      "item": "justify",
+      "ok": false,
+      "secs": 27.6,
+      "timed_out": false,
+      "answer_tail": "else 0)\n                    parts.append(\" \" * spaces)\n\n            result.append(\"\".join(parts))\n\n    return result\n```"
+     },
+     {
+      "item": "puzzle8",
+      "ok": true,
+      "secs": 52.4,
+      "timed_out": false,
+      "answer_tail": "_dist = bwd_visited[meeting][1]\n            return fwd_dist + bwd_dist\n        \n        step += 1\n    \n    return -1\n```"
+     }
+    ],
+    "score": 4,
+    "total": 10,
+    "total_secs": 721,
+    "median_secs": 56.0,
+    "max_secs": 142.2,
+    "timeouts": 0
+   },
+   "vision": {
+    "items": [
+     {
+      "item": "ocr-invoice",
+      "ok": true,
+      "secs": 5.3,
+      "timed_out": false,
+      "answer_tail": "The invoice number shown in the image is QX-48217-B.\n\nFinal answer: QX-48217-B"
+     },
+     {
+      "item": "count-shapes",
+      "ok": true,
+      "secs": 18.7,
+      "timed_out": false,
+      "answer_tail": "es here.\n\nNow, let\u2019s tally:\n\nRow 1: 2  \nRow 2: 1  \nRow 3: 1  \nRow 4: 3  \n\nTotal = 2 + 1 + 1 + 3 = **7**\n\nFinal answer: 7"
+     },
+     {
+      "item": "chart-sum",
+      "ok": true,
+      "secs": 13.0,
+      "timed_out": false,
+      "answer_tail": "them step by step:\n\n34 + 58 = 92  \n92 + 47 = 139  \n139 + 71 = 210  \n210 + 26 = 236  \n236 + 63 = 299  \n\nFinal answer: 299"
+     },
+     {
+      "item": "chart-second",
+      "ok": true,
+      "secs": 11.0,
+      "timed_out": false,
+      "answer_tail": "est bar is Saturday (~63), which is clearly taller than Tuesday (~58) and all others except Thursday.\n\nFinal answer: Sat"
+     },
+     {
+      "item": "table-total",
+      "ok": true,
+      "secs": 25.3,
+      "timed_out": false,
+      "answer_tail": ".00 + 14.50 = 64.50  \n64.50 + 18.60 = 83.10  \n83.10 + 19.90 = 103.00  \n103.00 + 16.20 = **119.20**\n\nFinal answer: 119.20"
+     },
+     {
+      "item": "spatial-row",
+      "ok": true,
+      "secs": 7.4,
+      "timed_out": false,
+      "answer_tail": "the RIGHT of the orange circle (position 3) is at position 4, which is a **purple square**.\n\nFinal answer: purple square"
+     },
+     {
+      "item": "code-screenshot",
+      "ok": true,
+      "secs": 18.2,
+      "timed_out": false,
+      "answer_tail": "0 \u2192 total += 4*2 \u2192 total = 22 + 8 = 30\n\nReturn total \u2192 30\n\nSo `print(f([5, 3, 8, 1, 4]))` prints `30`.\n\nFinal answer: 30"
+     },
+     {
+      "item": "clock",
+      "ok": true,
+      "secs": 9.2,
+      "timed_out": false,
+      "answer_tail": "s (since each number on the clock equals 5 minutes: 2 \u00d7 5 = 10).\n\nTherefore, the time shown is 4:10.\n\nFinal answer: 4:10"
+     },
+     {
+      "item": "flow-path",
+      "ok": true,
+      "secs": 25.1,
+      "timed_out": false,
+      "answer_tail": "the answer as letters separated by '>' (not including START).\u201d\n\nSo excluding START: T > R > Z > Q\n\nFinal answer: T>R>Z>Q"
+     },
+     {
+      "item": "line-peak",
+      "ok": true,
+      "secs": 11.5,
+      "timed_out": false,
+      "answer_tail": "\n\nThe peak occurs in **May**, where Product B reaches approximately 66 \u2014 higher than any other month.\n\nFinal answer: May"
+     },
+     {
+      "item": "line-cross",
+      "ok": true,
+      "secs": 19.5,
+      "timed_out": false,
+      "answer_tail": "\u2192 A > B \u2705\n\nSo, Product A is higher than Product B in **April, June, and August** \u2014 that\u2019s **3 months**.\n\nFinal answer: 3"
+     },
+     {
+      "item": "ocr-word",
+      "ok": true,
+      "secs": 11.7,
+      "timed_out": false,
+      "answer_tail": "4. each \u2190 this is the 4th word  \n5. passing  \n6. hour  \n\nSo, the 4th word on the 3rd line is \"each\".\n\nFinal answer: each"
+     },
+     {
+      "item": "grid-colour",
+      "ok": true,
+      "secs": 16.2,
+      "timed_out": false,
+      "answer_tail": "e in the second row.\n\nFrom above: Row 2 = [Purple, Green, **Red**, Blue]\n\nThus, the color is **Red**.\n\nFinal answer: Red"
+     },
+     {
+      "item": "math-image",
+      "ok": true,
+      "secs": 16.7,
+      "timed_out": false,
+      "answer_tail": " 9**\n\n3. **Addition and Subtraction** (left to right):\n   - 391 + 12 = **403**\n   - 403 - 9 = **394**\n\nFinal answer: 394"
+     }
+    ],
+    "score": 14,
+    "total": 14,
+    "total_secs": 209,
+    "median_secs": 14.6,
+    "max_secs": 25.3,
+    "timeouts": 0
+   }
+  }
+ ],
+ "nodes": [
+  "laptop-a"
+ ],
+ "load_ok": true,
+ "load_secs": 18,
+ "loaded": {
+  "used_gib": 24.3,
+  "avail_gib": 11.7,
+  "wired_gib": 18.7,
+  "compressed_gib": 1.0,
+  "swap_gib": 3.91,
+  "pressure_free_pct": 43
+ },
+ "node_mem_loaded": {
+  "laptop-b": 30.2,
+  "laptop-a": 11.7
+ },
+ "after": {
+  "used_gib": 25.6,
+  "avail_gib": 10.4,
+  "wired_gib": 19.2,
+  "compressed_gib": 0.7,
+  "swap_gib": 3.87,
+  "pressure_free_pct": 43
+ },
+ "node_mem_after": {
+  "laptop-b": 30.1,
+  "laptop-a": 10.4
+ },
+ "unloaded": {
+  "used_gib": 8.8,
+  "avail_gib": 27.2,
+  "wired_gib": 3.2,
+  "compressed_gib": 0.7,
+  "swap_gib": 3.87,
+  "pressure_free_pct": 88
+ }
+}

@@ -1,0 +1,281 @@
+{
+ "model": "sidecar-omlx-q4",
+ "place": "omlx",
+ "sets": [
+  "speed",
+  "general",
+  "coding"
+ ],
+ "loaded": {
+  "used_gib": 28.0,
+  "avail_gib": 8.0,
+  "wired_gib": 24.3,
+  "compressed_gib": 0.8,
+  "swap_gib": 2.23,
+  "pressure_free_pct": 28
+ },
+ "variants": [
+  {
+   "tag": "nothink",
+   "extra": {},
+   "speed": {
+    "ttft_s": 0.1,
+    "gen_tok_s": 68.5,
+    "tokens": 654,
+    "secs": 9.6
+   },
+   "general": {
+    "items": [
+     {
+      "item": "math-arith",
+      "ok": true,
+      "secs": 4.4,
+      "timed_out": false,
+      "answer_tail": "23,980 + 4,873 = 45,128,853\n\n**Step 2: Subtract 1,234,567**\n\n45,128,853 - 1,234,567 = 43,894,286\n\nFinal answer: 43894286"
+     },
+     {
+      "item": "math-word",
+      "ok": true,
+      "secs": 7.1,
+      "timed_out": false,
+      "answer_tail": "acity}}{\\text{Net Rate}} $$\n$$ \\text{Time} = \\frac{2400}{80} $$\n$$ \\text{Time} = 30 \\text{ minutes} $$\n\nFinal answer: 30"
+     },
+     {
+      "item": "math-prob",
+      "ok": true,
+      "secs": 14.5,
+      "timed_out": false,
+      "answer_tail": "mes:** 6 + 6 + 3 + 6 + 3 + 3 = 27\n\n## Computing the Probability\n\n$$P = \\frac{27}{216} = \\frac{1}{8}$$\n\nFinal answer: 1/8"
+     },
+     {
+      "item": "math-modular",
+      "ok": true,
+      "secs": 11.9,
+      "timed_out": false,
+      "answer_tail": "\nThus, $7^6 \\equiv 12 \\pmod{13}$.\n\n**Conclusion**\nThe remainder when $7^{222}$ is divided by 13 is 12.\n\nFinal answer: 12"
+     },
+     {
+      "item": "logic-order",
+      "ok": true,
+      "secs": 3.8,
+      "timed_out": false,
+      "answer_tail": "*   2nd: Cy\n    *   3rd: Ana\n    *   4th: Ben\n    *   5th: Eli\n\nThe person who finished third is Ana.\n\nFinal answer: Ana"
+     },
+     {
+      "item": "logic-knights",
+      "ok": true,
+      "secs": 7.8,
+      "timed_out": false,
+      "answer_tail": "nsistent.\n- In this scenario, **C is a Knave**.\n\nIn both valid logical possibilities, C is a knave.\n\nFinal answer: knave"
+     },
+     {
+      "item": "logic-trick",
+      "ok": true,
+      "secs": 1.3,
+      "timed_out": false,
+      "answer_tail": "e the number of apples you possess today, as that figure was already established in the first sentence.\n\nFinal answer: 3"
+     },
+     {
+      "item": "count-letters",
+      "ok": true,
+      "secs": 2.0,
+      "timed_out": false,
+      "answer_tail": "r**-y \u2192 **3** r's\n3. **cranberry**: c-**r**-a-n-b-e-**r**-**r**-y \u2192 **3** r's\n\nTotal: 3 + 3 + 3 = **9**\n\nFinal answer: 9"
+     },
+     {
+      "item": "spatial",
+      "ok": true,
+      "secs": 5.7,
+      "timed_out": false,
+      "answer_tail": "mber of qualifying cubes per edge:\n$$12 \\text{ edges} \\times 2 \\text{ cubes/edge} = 24 \\text{ cubes}$$\n\nFinal answer: 24"
+     },
+     {
+      "item": "science",
+      "ok": true,
+      "secs": 3.0,
+      "timed_out": false,
+      "answer_tail": " 5}$$\n\n$$v = \\sqrt{98}$$\n\n$$v \\approx 9.8995 \\text{ m/s}$$\n\nRounded to one decimal place: **9.9 m/s**\n\nFinal answer: 9.9"
+     },
+     {
+      "item": "knowledge",
+      "ok": true,
+      "secs": 0.8,
+      "timed_out": false,
+      "answer_tail": "umber 74 is **tungsten**, and its chemical symbol is **W** (from the German word *Wolfram*).\n\nFinal answer: Tungsten (W)"
+     },
+     {
+      "item": "instruction",
+      "ok": false,
+      "secs": 0.2,
+      "timed_out": false,
+      "answer_tail": "two tall turtles took treats too"
+     },
+     {
+      "item": "json",
+      "ok": true,
+      "secs": 0.9,
+      "timed_out": false,
+      "answer_tail": "{\"primes\": [83, 89, 97, 101, 103, 107, 109], \"count\": 7}"
+     },
+     {
+      "item": "code-intervals",
+      "ok": true,
+      "secs": 3.8,
+      "timed_out": false,
+      "answer_tail": "      # No overlap; add as a new interval\n            merged.append([current_start, current_end])\n\n    return merged\n```"
+     },
+     {
+      "item": "code-lru",
+      "ok": false,
+      "secs": 3.1,
+      "timed_out": false,
+      "answer_tail": ") > self.capacity:\n            # Pop the first (least recently used) item\n            self.cache.popitem(last=False)\n```"
+     },
+     {
+      "item": "code-bug",
+      "ok": true,
+      "secs": 3.9,
+      "timed_out": false,
+      "answer_tail": "| 2         | 1   | 2   |\n| 3         | 2   | 3   |\n| 4         | 3   | 5   |\n| 5         | **5** | 8   |\n\nReturns `5` \u2713"
+     }
+    ],
+    "score": 14,
+    "total": 16,
+    "total_secs": 74,
+    "median_secs": 3.8,
+    "max_secs": 14.5,
+    "timeouts": 0
+   },
+   "coding": {
+    "items": [
+     {
+      "item": "rpn",
+      "ok": true,
+      "secs": 2.2,
+      "timed_out": false,
+      "answer_tail": "se:\n                stack.append(int(a / b))\n        else:\n            stack.append(int(token))\n    return stack[-1]\n```"
+     },
+     {
+      "item": "palindrome",
+      "ok": true,
+      "secs": 4.3,
+      "timed_out": false,
+      "answer_tail": "o + 1 > best_len:\n            best_start, best_len = lo, hi - lo + 1\n\n    return s[best_start:best_start + best_len]\n```"
+     },
+     {
+      "item": "topk",
+      "ok": true,
+      "secs": 1.1,
+      "timed_out": false,
+      "answer_tail": "r]:\n    freq = Counter(words)\n    return [word for word, _ in sorted(freq.items(), key=lambda x: (-x[1], x[0]))[:k]]\n```"
+     },
+     {
+      "item": "roman",
+      "ok": true,
+      "secs": 5.3,
+      "timed_out": false,
+      "answer_tail": "n(s) and val < val_of[s[i + 1]]:\n            result -= val\n        else:\n            result += val\n    return result\n```"
+     },
+     {
+      "item": "dijkstra",
+      "ok": true,
+      "secs": 2.5,
+      "timed_out": false,
+      "answer_tail": "              dist[neighbour] = new_dist\n                heapq.heappush(heap, (new_dist, neighbour))\n    return dist\n```"
+     },
+     {
+      "item": "duration",
+      "ok": true,
+      "secs": 3.7,
+      "timed_out": false,
+      "answer_tail": "f total == 0 and not re.search(r'\\d', s):\n        raise ValueError(f\"Invalid duration string: {s}\")\n    return total\n```"
+     },
+     {
+      "item": "trie",
+      "ok": false,
+      "secs": 6.7,
+      "timed_out": false,
+      "answer_tail": "\n        node = self\n        for ch in word:\n            node = node.children[ch]\n            node.prefix_count -= 1\n```"
+     },
+     {
+      "item": "editdist",
+      "ok": true,
+      "secs": 2.7,
+      "timed_out": false,
+      "answer_tail": "        prev + (a[i - 1] != b[j - 1])  # substitution / match\n            )\n            prev = temp\n    return dp[n]\n```"
+     },
+     {
+      "item": "spiral",
+      "ok": true,
+      "secs": 3.8,
+      "timed_out": false,
+      "answer_tail": "(bottom, top - 1, -1):\n                result.append(matrix[row][left])\n            left += 1\n    \n    return result\n```"
+     },
+     {
+      "item": "calc",
+      "ok": true,
+      "secs": 8.4,
+      "timed_out": false,
+      "answer_tail": "f pos != length:\n        raise ValueError(f\"Unexpected character '{expr[pos]}' at position {pos}\")\n    return result\n```"
+     },
+     {
+      "item": "nqueens",
+      "ok": false,
+      "secs": 3.2,
+      "timed_out": false,
+      "answer_tail": "  available -= pos\n            solve(row + 1, (ld | pos) << 1, (rd | pos) >> 1)\n\n    solve(0, 0, 0)\n    return count\n```"
+     },
+     {
+      "item": "toposort",
+      "ok": true,
+      "secs": 2.8,
+      "timed_out": false,
+      "answer_tail": "    if in_degree[neighbor] == 0:\n                queue.append(neighbor)\n\n    return order if len(order) == n else []\n```"
+     },
+     {
+      "item": "bsearch-bug",
+      "ok": true,
+      "secs": 1.4,
+      "timed_out": false,
+      "answer_tail": "lo + hi) // 2\n        if xs[mid] < target:\n            lo = mid + 1\n        else:\n            hi = mid\n    return lo\n```"
+     },
+     {
+      "item": "tokenbucket",
+      "ok": true,
+      "secs": 2.3,
+      "timed_out": false,
+      "answer_tail": "f.rate)\n        if self.tokens >= cost:\n            self.tokens -= cost\n            return True\n        return False\n```"
+     },
+     {
+      "item": "flatten",
+      "ok": true,
+      "secs": 3.7,
+      "timed_out": false,
+      "answer_tail": "_flatten(value, new_key)\n        else:\n            result[prefix] = current\n\n    _flatten(obj, '')\n    return result\n```"
+     },
+     {
+      "item": "lru-ttl",
+      "ok": true,
+      "secs": 5.6,
+      "timed_out": false,
+      "answer_tail": "._data.move_to_end(key)\n\n    def __len__(self):\n        return sum(1 for k in self._data if not self._is_expired(k))\n```"
+     }
+    ],
+    "score": 14,
+    "total": 16,
+    "total_secs": 60,
+    "median_secs": 3.5,
+    "max_secs": 8.4,
+    "timeouts": 0
+   }
+  }
+ ],
+ "after": {
+  "used_gib": 27.7,
+  "avail_gib": 8.3,
+  "wired_gib": 24.9,
+  "compressed_gib": 1.4,
+  "swap_gib": 2.22,
+  "pressure_free_pct": 25
+ }
+}

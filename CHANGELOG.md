@@ -79,6 +79,11 @@ Fixed or Changed.
   before each step.
 - The image engine and `code` ask a local server to unload its models when
   memory is short, where the server can (oMLX).
+- **`docs/local-model-benchmarks.md`**: the measurements behind the model
+  suggestions (seven models on MLX, oMLX and EXO, one laptop against two),
+  with the test sets, scripts and raw results in
+  `docs/benchmarks/2026-12-local-models/`. The scripts are kept as run and
+  are not part of the package or its tests.
 
 ### Changed
 - **Local models are probed one at a time.** A probe makes the runtime load

@@ -1,0 +1,401 @@
+{
+ "model": "mlx-community/Qwen3.6-27B-4bit",
+ "place": "local",
+ "sets": [
+  "coding",
+  "tools"
+ ],
+ "before": {
+  "used_gib": 9.9,
+  "avail_gib": 26.1,
+  "wired_gib": 3.3,
+  "compressed_gib": 1.3,
+  "swap_gib": 1.98,
+  "pressure_free_pct": 86
+ },
+ "node_mem_before": {
+  "laptop-b": 28.1,
+  "laptop-a": 26.1
+ },
+ "variants": [
+  {
+   "tag": "nothink",
+   "extra": {
+    "enable_thinking": false
+   },
+   "speed": {
+    "ttft_s": 1.01,
+    "gen_tok_s": 17.4,
+    "tokens": 667,
+    "secs": 39.4
+   },
+   "coding": {
+    "items": [
+     {
+      "item": "rpn",
+      "ok": true,
+      "secs": 9.7,
+      "timed_out": false,
+      "answer_tail": "zero\n                stack.append(int(a / b))\n        else:\n            stack.append(int(token))\n    return stack[0]\n```"
+     },
+     {
+      "item": "palindrome",
+      "ok": true,
+      "secs": 15.4,
+      "timed_out": false,
+      "answer_tail": "   if len2 > max_len:\n            start = start2\n            max_len = len2\n    \n    return s[start:start + max_len]\n```"
+     },
+     {
+      "item": "topk",
+      "ok": true,
+      "secs": 6.0,
+      "timed_out": false,
+      "answer_tail": " for ties\n    sorted_words = sorted(count.keys(), key=lambda word: (-count[word], word))\n    return sorted_words[:k]\n```"
+     },
+     {
+      "item": "roman",
+      "ok": true,
+      "secs": 23.6,
+      "timed_out": false,
+      "answer_tail": "rent_value\n        else:\n            total += current_value\n        prev_value = current_value\n    \n    return total\n```"
+     },
+     {
+      "item": "dijkstra",
+      "ok": true,
+      "secs": 9.1,
+      "timed_out": false,
+      "answer_tail": "       distances[neighbor] = distance\n                heapq.heappush(pq, (distance, neighbor))\n\n    return distances\n```"
+     },
+     {
+      "item": "duration",
+      "ok": true,
+      "secs": 25.4,
+      "timed_out": false,
+      "answer_tail": "ds = 0\n    for num, unit in matches:\n        total_seconds += int(num) * unit_values[unit]\n\n    return total_seconds\n```"
+     },
+     {
+      "item": "trie",
+      "ok": false,
+      "secs": 27.8,
+      "timed_out": false,
+      "answer_tail": "if char not in node.children:\n                return None\n            node = node.children[char]\n        return node\n```"
+     },
+     {
+      "item": "editdist",
+      "ok": true,
+      "secs": 13.3,
+      "timed_out": false,
+      "answer_tail": "               dp[i][j] = 1 + min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1])\n                \n    return dp[m][n]\n```"
+     },
+     {
+      "item": "spiral",
+      "ok": true,
+      "secs": 17.0,
+      "timed_out": false,
+      "answer_tail": "ge(bottom, top - 1, -1):\n                result.append(matrix[i][left])\n            left += 1\n    \n    return result\n```"
+     },
+     {
+      "item": "calc",
+      "ok": true,
+      "secs": 64.3,
+      "timed_out": false,
+      "answer_tail": "  i = j\n            continue\n        \n        raise ValueError(f\"Unexpected character: {ch}\")\n    \n    return tokens\n```"
+     },
+     {
+      "item": "nqueens",
+      "ok": true,
+      "secs": 21.5,
+      "timed_out": false,
+      "answer_tail": "set()\n    diag1 = set()  # row - col\n    diag2 = set()  # row + col\n    \n    return backtrack(0, cols, diag1, diag2)\n```"
+     },
+     {
+      "item": "toposort",
+      "ok": true,
+      "secs": 14.0,
+      "timed_out": false,
+      "answer_tail": " result doesn't contain all nodes, there's a cycle\n    if len(result) != n:\n        return []\n    \n    return result\n```"
+     },
+     {
+      "item": "bsearch-bug",
+      "ok": true,
+      "secs": 5.9,
+      "timed_out": false,
+      "answer_tail": "lo + hi) // 2\n        if xs[mid] < target:\n            lo = mid + 1\n        else:\n            hi = mid\n    return lo\n```"
+     },
+     {
+      "item": "tokenbucket",
+      "ok": false,
+      "secs": 9.3,
+      "timed_out": false,
+      "answer_tail": "  if self.tokens >= cost:\n            self.tokens -= cost\n            return True\n        else:\n            return False"
+     },
+     {
+      "item": "flatten",
+      "ok": true,
+      "secs": 14.7,
+      "timed_out": false,
+      "answer_tail": ": obj}\n    elif not isinstance(obj, (dict, list)):\n        return {'': obj}\n\n    _flatten(obj, '')\n    return result\n```"
+     },
+     {
+      "item": "lru-ttl",
+      "ok": true,
+      "secs": 31.1,
+      "timed_out": false,
+      "answer_tail": "ed(key)]\n            for key in expired_keys:\n                del self.cache[key]\n            return len(self.cache)\n```"
+     }
+    ],
+    "score": 14,
+    "total": 16,
+    "total_secs": 308,
+    "median_secs": 15.1,
+    "max_secs": 64.3,
+    "timeouts": 0
+   },
+   "tools": {
+    "items": [
+     {
+      "item": "run-tests",
+      "ok": true,
+      "secs": 5.1,
+      "got": "[{\"n\": \"run_command\", \"a\": {\"command\": \"pytest -q\"}}]"
+     },
+     {
+      "item": "write-file",
+      "ok": true,
+      "secs": 6.1,
+      "got": "[{\"n\": \"write_file\", \"a\": {\"path\": \"hello.py\", \"content\": \"print(\\\"hello world\\\")\\n\"}}]"
+     },
+     {
+      "item": "no-tool",
+      "ok": true,
+      "secs": 3.8,
+      "got": "HTTP stands for Hypertext Transfer Protocol."
+     },
+     {
+      "item": "read-then-answer",
+      "ok": true,
+      "secs": 7.7,
+      "got": "step1=True final=The version number declared in `pyproject.toml` is **3.14.7**."
+     },
+     {
+      "item": "read-fix-write",
+      "ok": true,
+      "secs": 15.3,
+      "got": "step1=True wrote=True"
+     }
+    ],
+    "score": 5,
+    "total": 5,
+    "total_secs": 38
+   }
+  },
+  {
+   "tag": "think",
+   "extra": {
+    "enable_thinking": true
+   },
+   "speed": {
+    "ttft_s": 0.92,
+    "gen_tok_s": 17.2,
+    "tokens": 700,
+    "secs": 41.6
+   },
+   "coding": {
+    "items": [
+     {
+      "item": "rpn",
+      "ok": true,
+      "secs": 238.7,
+      "timed_out": false,
+      "answer_tail": "b)\n            else: stack.append(int(a / b))\n        else:\n            stack.append(int(token))\n    return stack[0]\n```"
+     },
+     {
+      "item": "palindrome",
+      "ok": true,
+      "secs": 214.3,
+      "timed_out": false,
+      "answer_tail": "t = l\n                max_len = r - l + 1\n            l -= 1\n            r += 1\n\n    return s[start:start + max_len]\n```"
+     },
+     {
+      "item": "topk",
+      "ok": true,
+      "secs": 114.0,
+      "timed_out": false,
+      "answer_tail": ": int) -> list[str]:\n    counts = Counter(words)\n    return sorted(counts.keys(), key=lambda w: (-counts[w], w))[:k]\n```"
+     },
+     {
+      "item": "roman",
+      "ok": true,
+      "secs": 126.3,
+      "timed_out": false,
+      "answer_tail": "_map[s[i + 1]]:\n            total -= val_map[s[i]]\n        else:\n            total += val_map[s[i]]\n    return total\n```"
+     },
+     {
+      "item": "dijkstra",
+      "ok": true,
+      "secs": 209.5,
+      "timed_out": false,
+      "answer_tail": "  heapq.heappush(pq, (nd, v))\n                \n    return {node: d for node, d in dist.items() if d != float('inf')}\n```"
+     },
+     {
+      "item": "duration",
+      "ok": false,
+      "secs": 245.3,
+      "timed_out": true,
+      "answer_tail": ""
+     },
+     {
+      "item": "trie",
+      "ok": false,
+      "secs": 245.3,
+      "timed_out": true,
+      "answer_tail": ""
+     },
+     {
+      "item": "editdist",
+      "ok": true,
+      "secs": 110.2,
+      "timed_out": false,
+      "answer_tail": "         else:\n                dp[i][j] = 1 + min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1])\n\n    return dp[m][n]\n```"
+     },
+     {
+      "item": "spiral",
+      "ok": true,
+      "secs": 196.1,
+      "timed_out": false,
+      "answer_tail": "(bottom, top - 1, -1):\n                res.append(matrix[i][left])\n            left += 1\n            \n    return res\n```"
+     },
+     {
+      "item": "calc",
+      "ok": false,
+      "secs": 245.2,
+      "timed_out": true,
+      "answer_tail": ""
+     },
+     {
+      "item": "nqueens",
+      "ok": true,
+      "secs": 113.7,
+      "timed_out": false,
+      "answer_tail": "s.remove(c)\n            pos_diag.remove(r + c)\n            neg_diag.remove(r - c)\n\n    backtrack(0)\n    return count\n```"
+     },
+     {
+      "item": "toposort",
+      "ok": true,
+      "secs": 147.6,
+      "timed_out": false,
+      "answer_tail": "= 1\n            if in_degree[v] == 0:\n                queue.append(v)\n\n    return result if len(result) == n else []\n```"
+     },
+     {
+      "item": "bsearch-bug",
+      "ok": true,
+      "secs": 121.3,
+      "timed_out": false,
+      "answer_tail": "lo + hi) // 2\n        if xs[mid] < target:\n            lo = mid + 1\n        else:\n            hi = mid\n    return lo\n```"
+     },
+     {
+      "item": "tokenbucket",
+      "ok": true,
+      "secs": 129.9,
+      "timed_out": false,
+      "answer_tail": " = now\n\n        if self.tokens >= cost:\n            self.tokens -= cost\n            return True\n        return False\n```"
+     },
+     {
+      "item": "flatten",
+      "ok": false,
+      "secs": 245.2,
+      "timed_out": true,
+      "answer_tail": ""
+     },
+     {
+      "item": "lru-ttl",
+      "ok": false,
+      "secs": 245.2,
+      "timed_out": true,
+      "answer_tail": ""
+     }
+    ],
+    "score": 11,
+    "total": 16,
+    "total_secs": 2948,
+    "median_secs": 202.8,
+    "max_secs": 245.3,
+    "timeouts": 5
+   },
+   "tools": {
+    "items": [
+     {
+      "item": "run-tests",
+      "ok": true,
+      "secs": 7.9,
+      "got": "[{\"n\": \"run_command\", \"a\": {\"command\": \"pytest -q\"}}]"
+     },
+     {
+      "item": "write-file",
+      "ok": true,
+      "secs": 8.0,
+      "got": "[{\"n\": \"write_file\", \"a\": {\"path\": \"hello.py\", \"content\": \"print(\\\"hello world\\\")\\n\"}}]"
+     },
+     {
+      "item": "no-tool",
+      "ok": true,
+      "secs": 9.5,
+      "got": "\n\nHTTP stands for HyperText Transfer Protocol."
+     },
+     {
+      "item": "read-then-answer",
+      "ok": true,
+      "secs": 12.4,
+      "got": "step1=True final=\n\nThe version number declared in `pyproject.toml` is **3.14.7**."
+     },
+     {
+      "item": "read-fix-write",
+      "ok": true,
+      "secs": 15.1,
+      "got": "step1=True wrote=True"
+     }
+    ],
+    "score": 5,
+    "total": 5,
+    "total_secs": 53
+   }
+  }
+ ],
+ "nodes": [
+  "laptop-a"
+ ],
+ "load_ok": true,
+ "load_secs": 20,
+ "loaded": {
+  "used_gib": 24.5,
+  "avail_gib": 11.5,
+  "wired_gib": 18.5,
+  "compressed_gib": 1.6,
+  "swap_gib": 1.98,
+  "pressure_free_pct": 42
+ },
+ "node_mem_loaded": {
+  "laptop-b": 28.1,
+  "laptop-a": 11.3
+ },
+ "after": {
+  "used_gib": 26.2,
+  "avail_gib": 9.8,
+  "wired_gib": 18.9,
+  "compressed_gib": 1.1,
+  "swap_gib": 1.97,
+  "pressure_free_pct": 42
+ },
+ "node_mem_after": {
+  "laptop-b": 27.8,
+  "laptop-a": 9.8
+ },
+ "unloaded": {
+  "used_gib": 10.0,
+  "avail_gib": 26.0,
+  "wired_gib": 3.5,
+  "compressed_gib": 1.1,
+  "swap_gib": 1.97,
+  "pressure_free_pct": 86
+ }
+}

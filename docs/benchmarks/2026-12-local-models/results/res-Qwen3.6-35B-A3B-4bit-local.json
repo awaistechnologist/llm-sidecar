@@ -1,0 +1,347 @@
+{
+ "model": "mlx-community/Qwen3.6-35B-A3B-4bit",
+ "place": "local",
+ "before": {
+  "used_gib": 9.4,
+  "avail_gib": 26.6,
+  "wired_gib": 3.1,
+  "compressed_gib": 3.2,
+  "swap_gib": 0.58,
+  "pressure_free_pct": 82
+ },
+ "node_mem_before": {
+  "laptop-b": 28.7,
+  "laptop-a": 26.6
+ },
+ "variants": [
+  {
+   "tag": "nothink",
+   "extra": {
+    "enable_thinking": false
+   },
+   "speed": {
+    "ttft_s": 0.49,
+    "gen_tok_s": 83.5,
+    "tokens": 612,
+    "secs": 7.8
+   },
+   "items": [
+    {
+     "item": "math-arith",
+     "ok": true,
+     "secs": 16.2,
+     "timed_out": false,
+     "think_chars": 0,
+     "answer_tail": "4,000 = 43,894,853$\n$43,894,853 - 500 = 43,894,353$\n$43,894,353 - 60 = 43,894,293$\n$43,894,293 - 7 = 43,894,286$\n\nThe calculation holds.\n\nFinal answer: 43894286"
+    },
+    {
+     "item": "math-word",
+     "ok": true,
+     "secs": 8.1,
+     "timed_out": false,
+     "think_chars": 0,
+     "answer_tail": "in removes $20 \\times 30 = 600$ litres.\n*   Total volume = $1800 + 1200 - 600 = 3000 - 600 = 2400$ litres.\n\nThe tank is full after 30 minutes.\n\nFinal answer: 30"
+    },
+    {
+     "item": "math-prob",
+     "ok": true,
+     "secs": 18.7,
+     "timed_out": false,
+     "think_chars": 0,
+     "answer_tail": "7 = 1 $$\n$$ 216 \\div 27 = 8 $$\n(Check: $27 \\times 8 = 20 \\times 8 + 7 \\times 8 = 160 + 56 = 216$)\n\nSo, the reduced fraction is $\\frac{1}{8}$.\n\nFinal answer: 1/8"
+    },
+    {
+     "item": "math-modular",
+     "ok": true,
+     "secs": 12.2,
+     "timed_out": false,
+     "think_chars": 0,
+     "answer_tail": "2 \\implies 90 \\equiv 12 \\pmod{13} $$\n\nBoth methods yield the same result.\n\n**Conclusion**\nThe remainder when $7^{222}$ is divided by 13 is 12.\n\nFinal answer: 12"
+    },
+    {
+     "item": "logic-order",
+     "ok": true,
+     "secs": 6.3,
+     "timed_out": false,
+     "think_chars": 0,
+     "answer_tail": "ter Dee? Yes (2 > 1).\n    -   Cy finished before Ana? Yes (2 < 3).\n    -   Eli finished last? Yes (5).\n\nThe person who finished third is Ana.\n\nFinal answer: Ana"
+    },
+    {
+     "item": "logic-knights",
+     "ok": true,
+     "secs": 8.7,
+     "timed_out": false,
+     "think_chars": 0,
+     "answer_tail": "    *   Therefore, C is a knave.\n\n**Conclusion:**\nIn both possible scenarios (whether B is a knight or a knave), C turns out to be a knave.\n\nFinal answer: knave"
+    },
+    {
+     "item": "logic-trick",
+     "ok": true,
+     "secs": 1.1,
+     "timed_out": false,
+     "think_chars": 0,
+     "answer_tail": "he information about eating 2 apples yesterday is irrelevant to the current count, as it refers to a past event that has already been resolved.\n\nFinal answer: 3"
+    },
+    {
+     "item": "count-letters",
+     "ok": false,
+     "secs": 2.5,
+     "timed_out": false,
+     "think_chars": 0,
+     "answer_tail": "a-s-p-b-e-**r**-y\n    *   Count: 2 'r's\n\n3.  **cranberry**:\n    *   c-**r**-a-n-b-e-**r**-y\n    *   Count: 2 'r's\n\nTotal count = 2 + 2 + 2 = 6.\n\nFinal answer: 6"
+    },
+    {
+     "item": "spatial",
+     "ok": true,
+     "secs": 7.5,
+     "timed_out": false,
+     "think_chars": 0,
+     "answer_tail": " $(n-2)^3$ cubes = $(4-2)^3 = 2^3 = 8$ cubes.\n\nTotal check: $8 + 24 + 24 + 8 = 64$. This matches the total number of small cubes ($4^3 = 64$).\n\nFinal answer: 24"
+    },
+    {
+     "item": "science",
+     "ok": true,
+     "secs": 6.5,
+     "timed_out": false,
+     "think_chars": 0,
+     "answer_tail": "ulating the square root of 98:\n$$ v_f \\approx 9.89949... \\text{ m/s} $$\n\n**5. Round to one decimal place:**\n$$ v_f \\approx 9.9 \\text{ m/s} $$\n\nFinal answer: 9.9"
+    },
+    {
+     "item": "knowledge",
+     "ok": true,
+     "secs": 1.7,
+     "timed_out": false,
+     "think_chars": 0,
+     "answer_tail": "gsten**.\n2.  **Determine the Symbol**: Tungsten is derived from the German word *Wolfram*, which is why its chemical symbol is **W**.\n\nFinal answer: Tungsten, W"
+    },
+    {
+     "item": "instruction",
+     "ok": true,
+     "secs": 0.5,
+     "timed_out": false,
+     "think_chars": 0,
+     "answer_tail": "the tall tree took time"
+    },
+    {
+     "item": "json",
+     "ok": true,
+     "secs": 1.1,
+     "timed_out": false,
+     "think_chars": 0,
+     "answer_tail": "{\"primes\": [83, 89, 97, 101, 103, 107, 109], \"count\": 7}"
+    },
+    {
+     "item": "code-intervals",
+     "ok": true,
+     "secs": 2.5,
+     "timed_out": false,
+     "think_chars": 0,
+     "answer_tail": "rent[1])\n        else:\n            # No overlap, add the current interval as a new merged interval\n            merged.append(current)\n    \n    return merged\n```"
+    },
+    {
+     "item": "code-lru",
+     "ok": true,
+     "secs": 3.3,
+     "timed_out": false,
+     "think_chars": 0,
+     "answer_tail": "in order)\n                lru_key = self.order.pop(0)\n                del self.cache[lru_key]\n        self.cache[key] = value\n        self.order.append(key)\n```"
+    },
+    {
+     "item": "code-bug",
+     "ok": true,
+     "secs": 1.2,
+     "timed_out": false,
+     "think_chars": 0,
+     "answer_tail": "```python\ndef fib(n):\n    a, b = 0, 1\n    for _ in range(n):\n        a, b = b, a + b\n    return a\n```"
+    }
+   ],
+   "score": 15,
+   "total": 16,
+   "total_secs": 98,
+   "median_secs": 4.8,
+   "max_secs": 18.7,
+   "timeouts": 0
+  },
+  {
+   "tag": "think",
+   "extra": {
+    "enable_thinking": true
+   },
+   "speed": {
+    "ttft_s": 0.52,
+    "gen_tok_s": 82.5,
+    "tokens": 700,
+    "secs": 9.0
+   },
+   "items": [
+    {
+     "item": "math-arith",
+     "ok": false,
+     "secs": 76.4,
+     "timed_out": false,
+     "think_chars": 11696,
+     "answer_tail": ""
+    },
+    {
+     "item": "math-word",
+     "ok": true,
+     "secs": 35.4,
+     "timed_out": false,
+     "think_chars": 6640,
+     "answer_tail": "ext{Time} = \\frac{\\text{Total Volume}}{\\text{Net Rate}} $$\n    $$ \\text{Time} = \\frac{2400}{80} $$\n    $$ \\text{Time} = 30 \\text{ minutes.} $$\n\nFinal answer: 30"
+    },
+    {
+     "item": "math-prob",
+     "ok": false,
+     "secs": 76.1,
+     "timed_out": false,
+     "think_chars": 13452,
+     "answer_tail": ""
+    },
+    {
+     "item": "math-modular",
+     "ok": true,
+     "secs": 67.6,
+     "timed_out": false,
+     "think_chars": 9670,
+     "answer_tail": "$70 = 5 \\times 13 + 5$, so $7^3 \\equiv 5$.\n$7^6 = (7^3)^2 \\equiv 5^2 = 25$.\n$25 = 1 \\times 13 + 12$, so $7^6 \\equiv 12$.\n\nThe remainder is 12.\n\nFinal answer: 12"
+    },
+    {
+     "item": "logic-order",
+     "ok": true,
+     "secs": 15.5,
+     "timed_out": false,
+     "think_chars": 3331,
+     "answer_tail": " these gives the sequence: Dee \u2192 Cy \u2192 Ana \u2192 Ben.\n5. Adding Eli at the end, the full order is: 1st Dee, 2nd Cy, **3rd Ana**, 4th Ben, 5th Eli.\n\nFinal answer: Ana"
+    },
+    {
+     "item": "logic-knights",
+     "ok": true,
+     "secs": 24.4,
+     "timed_out": false,
+     "think_chars": 5232,
+     "answer_tail": "ans A and C share the same type. Since A is a knave, **C must be a knave.**\n\nIn both logically possible scenarios, C ends up being a knave.\n\nFinal answer: knave"
+    },
+    {
+     "item": "logic-trick",
+     "ok": true,
+     "secs": 9.7,
+     "timed_out": false,
+     "think_chars": 2810,
+     "answer_tail": "The problem explicitly states that you have 3 apples today. What happened yesterday does not change your current possession.\n\nFinal answer: 3"
+    },
+    {
+     "item": "count-letters",
+     "ok": true,
+     "secs": 16.8,
+     "timed_out": false,
+     "think_chars": 3716,
+     "answer_tail": "ter 'r' in each word of the phrase:\n- strawbe**rr**y: 3\n- **r**aspbe**rr**y: 3\n- c**r**anbe**rr**y: 3\n\nAdding them together gives a total of 9.\n\nFinal answer: 9"
+    },
+    {
+     "item": "spatial",
+     "ok": true,
+     "secs": 45.2,
+     "timed_out": false,
+     "think_chars": 9585,
+     "answer_tail": "text{Total} = 12 \\times (n - 2) $$\n    $$ \\text{Total} = 12 \\times (4 - 2) $$\n    $$ \\text{Total} = 12 \\times 2 $$\n    $$ \\text{Total} = 24 $$\n\nFinal answer: 24"
+    },
+    {
+     "item": "science",
+     "ok": true,
+     "secs": 47.8,
+     "timed_out": false,
+     "think_chars": 9208,
+     "answer_tail": "Round to one decimal place:**\nThe second decimal digit is 9, so we round up the first decimal digit (8) to 9.\n$$v_f \\approx 9.9 \\text{ m/s}$$\n\nFinal answer: 9.9"
+    },
+    {
+     "item": "knowledge",
+     "ok": true,
+     "secs": 11.5,
+     "timed_out": false,
+     "think_chars": 2772,
+     "answer_tail": "The element with atomic number 74 is **Tungsten** (also known by the German name Wolfram), and its chemical symbol is **W**.\n\nFinal answer: Tungsten (W)"
+    },
+    {
+     "item": "instruction",
+     "ok": true,
+     "secs": 25.6,
+     "timed_out": false,
+     "think_chars": 6950,
+     "answer_tail": "tired teachers teach true truths"
+    },
+    {
+     "item": "json",
+     "ok": true,
+     "secs": 28.2,
+     "timed_out": false,
+     "think_chars": 4922,
+     "answer_tail": "{\"primes\":[83,89,97,101,103,107,109],\"count\":7}"
+    },
+    {
+     "item": "code-intervals",
+     "ok": true,
+     "secs": 24.4,
+     "timed_out": false,
+     "think_chars": 6944,
+     "answer_tail": " current[0] <= merged[-1][1]:\n            merged[-1][1] = max(merged[-1][1], current[1])\n        else:\n            merged.append(current)\n\n    return merged\n```"
+    },
+    {
+     "item": "code-lru",
+     "ok": true,
+     "secs": 37.9,
+     "timed_out": false,
+     "think_chars": 10448,
+     "answer_tail": "self._add_to_head(new_node)\n            if len(self.cache) > self.capacity:\n                tail = self._pop_tail()\n                del self.cache[tail.key]\n```"
+    },
+    {
+     "item": "code-bug",
+     "ok": true,
+     "secs": 56.7,
+     "timed_out": false,
+     "think_chars": 12175,
+     "answer_tail": " times, resulting in the correct $n$-th Fibonacci number.\n\n```python\ndef fib(n):\n    a, b = 0, 1\n    for _ in range(n):\n        a, b = b, a + b\n    return a\n```"
+    }
+   ],
+   "score": 14,
+   "total": 16,
+   "total_secs": 599,
+   "median_secs": 31.8,
+   "max_secs": 76.4,
+   "timeouts": 0
+  }
+ ],
+ "nodes": [
+  "laptop-a"
+ ],
+ "load_ok": true,
+ "load_secs": 26,
+ "loaded": {
+  "used_gib": 28.9,
+  "avail_gib": 7.1,
+  "wired_gib": 22.4,
+  "compressed_gib": 2.7,
+  "swap_gib": 0.95,
+  "pressure_free_pct": 28
+ },
+ "node_mem_loaded": {
+  "laptop-b": 28.7,
+  "laptop-a": 6.9
+ },
+ "after": {
+  "used_gib": 29.4,
+  "avail_gib": 6.6,
+  "wired_gib": 22.7,
+  "compressed_gib": 2.8,
+  "swap_gib": 0.95,
+  "pressure_free_pct": 27
+ },
+ "unloaded": {
+  "used_gib": 9.2,
+  "avail_gib": 26.8,
+  "wired_gib": 3.1,
+  "compressed_gib": 2.7,
+  "swap_gib": 0.95,
+  "pressure_free_pct": 83
+ }
+}

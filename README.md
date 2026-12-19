@@ -1173,6 +1173,10 @@ an explanation rather than a stack trace.
   service: why a cache cap *below* the working set was the slowest setting
   tested, why a warm model was not faster, and the process-lifetime peak
   reading that made one model size another's cache.
+- [Which local model, on which runtime: what I measured on a 36 GB
+  Mac](docs/local-model-benchmarks.md) — the runs behind the model
+  suggestions: seven models on MLX, oMLX and EXO, one laptop against two,
+  thinking on against off, with the test sets and raw results alongside.
 
 ---
 

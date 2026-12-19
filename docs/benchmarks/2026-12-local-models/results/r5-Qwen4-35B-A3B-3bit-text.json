@@ -1,0 +1,418 @@
+{
+ "model": "Qwen4-35B-A3B-3bit-text",
+ "place": "direct",
+ "sets": [
+  "general",
+  "coding",
+  "hard",
+  "tools"
+ ],
+ "before": {
+  "used_gib": 7.3,
+  "avail_gib": 28.7,
+  "wired_gib": 2.9,
+  "compressed_gib": 0.5,
+  "swap_gib": 2.35,
+  "pressure_free_pct": 90
+ },
+ "variants": [
+  {
+   "tag": "nothink",
+   "extra": {
+    "enable_thinking": false
+   },
+   "speed": {
+    "ttft_s": 0.29,
+    "gen_tok_s": 63.1,
+    "tokens": 700,
+    "secs": 11.4
+   },
+   "general": {
+    "items": [
+     {
+      "item": "math-arith",
+      "ok": true,
+      "secs": 5.3,
+      "timed_out": false,
+      "answer_tail": "\n45,123,980 + 4,873 = 45,128,853\n\nNow subtract 1,234,567:\n\n45,128,853 - 1,234,567 = 43,894,286\n\nFinal answer: 43,894,286"
+     },
+     {
+      "item": "math-word",
+      "ok": true,
+      "secs": 4.3,
+      "timed_out": false,
+      "answer_tail": "0 = 80 litres/min\n\n**Time to fill the tank:**\n\nTime = 2400 litres / 80 litres/min = 30 minutes\n\nFinal answer: 30 minutes"
+     },
+     {
+      "item": "math-prob",
+      "ok": false,
+      "secs": 102.6,
+      "timed_out": false,
+      "answer_tail": " 1060 1061 1062 1063 1064 1065 1066 1067 1068 1069 1070 1071 1072 1073 1074 1075 1076 1077 1078 1079 1080 1081 1082 1083"
+     },
+     {
+      "item": "math-modular",
+      "ok": false,
+      "secs": 6.5,
+      "timed_out": false,
+      "answer_tail": "22 = 12 \\times 18$.\n\n**Step 4: Calculation**\n$7^{222} = (7^{12})^{18} \\equiv 1^{18} \\equiv 1 \\pmod{13}$\n\nFinal answer: 1"
+     },
+     {
+      "item": "logic-order",
+      "ok": true,
+      "secs": 20.9,
+      "timed_out": false,
+      "answer_tail": "e: Dee finished before Cy, and Cy finished before Ana.\n\nSince Eli finished last in the race, the correct answer is: Ana."
+     },
+     {
+      "item": "logic-knights",
+      "ok": true,
+      "secs": 5.1,
+      "timed_out": false,
+      "answer_tail": " same type\") is true (A=knave, C=knave) \u2713\n\n**Conclusion:**\n\nIn both cases, C is a knave.\n\nFinal answer: **C is a knave**"
+     },
+     {
+      "item": "logic-trick",
+      "ok": true,
+      "secs": 0.4,
+      "timed_out": false,
+      "answer_tail": "You have 3 apples today.\n\nFinal answer: 3"
+     },
+     {
+      "item": "count-letters",
+      "ok": false,
+      "secs": 7.9,
+      "timed_out": false,
+      "answer_tail": "r appears 3 times (positions 2, 7, 8)\n\nWait \u2014 cranberry = c, r, a, n, b, e, r, r, y \u2192 r appears 3 times\n\nFinal answer: 7"
+     },
+     {
+      "item": "spatial",
+      "ok": true,
+      "secs": 17.5,
+      "timed_out": false,
+      "answer_tail": "each edge contributes 2 cubes mid-\u6bb5: each edge has 2 non-corner cubes, so 12 edges \u00d7 2 = 24 cubes.\n\nFinal answer: **24**"
+     },
+     {
+      "item": "science",
+      "ok": true,
+      "secs": 1.5,
+      "timed_out": false,
+      "answer_tail": "verts to kinetic energy at the bottom:\n\nmgh = \u00bdmv\u00b2\n\nv = \u221a(2gh) = \u221a(2 \u00d7 9.8 \u00d7 5) = \u221a(98) \u2248 9.9 m/s\n\nFinal answer: 9.9 m/s"
+     },
+     {
+      "item": "knowledge",
+      "ok": true,
+      "secs": 0.6,
+      "timed_out": false,
+      "answer_tail": "The element with atomic number 74 is tungsten, and its chemical symbol is W.\n\nFinal answer: W"
+     },
+     {
+      "item": "instruction",
+      "ok": false,
+      "secs": 0.3,
+      "timed_out": false,
+      "answer_tail": "Ten tardigrades tan, tiny and tender."
+     },
+     {
+      "item": "json",
+      "ok": true,
+      "secs": 0.9,
+      "timed_out": false,
+      "answer_tail": "{\"primes\": [83, 89, 97, 101, 103, 107, 109], \"count\": 7}"
+     },
+     {
+      "item": "code-intervals",
+      "ok": true,
+      "secs": 2.1,
+      "timed_out": false,
+      "answer_tail": "erged[-1][1], sorted_intervals[i][1])\n        else:\n            merged.append(sorted_intervals[i])\n    return merged\n```"
+     },
+     {
+      "item": "code-lru",
+      "ok": true,
+      "secs": 2.8,
+      "timed_out": false,
+      "answer_tail": "y:\n            self._cache.popitem(last=False)\n        self._cache[key] = value\n        self._cache.move_to_end(key)\n```"
+     },
+     {
+      "item": "code-bug",
+      "ok": false,
+      "secs": 102.9,
+      "timed_out": false,
+      "answer_tail": "=a+a+a=a=a+a+a=a=a+a+a=a=a+a+a=a=a+a+a=a=a+a+a=a=a+a+a=a=a+a+a=a=a+a+a=a=a+a+a=a=a+a+a=a=a+a+a=a=a+a+a=a=a+a+a=a=a+a+a=a"
+     }
+    ],
+    "score": 11,
+    "total": 16,
+    "total_secs": 282,
+    "median_secs": 4.7,
+    "max_secs": 102.9,
+    "timeouts": 0
+   },
+   "coding": {
+    "items": [
+     {
+      "item": "rpn",
+      "ok": true,
+      "secs": 102.8,
+      "timed_out": false,
+      "answer_tail": "  or a  or a  or a  or a  or a  or a  or a  or a  or a  or a  or a  or a  or a  or a  or a  or a  or a  or a  or a  or a"
+     },
+     {
+      "item": "palindrome",
+      "ok": false,
+      "secs": 8.2,
+      "timed_out": false,
+      "answer_tail": " if len(even) > len(odd) else odd\n        if len(pal) > len(result):\n            result = pal\n    \n    return result\n```"
+     },
+     {
+      "item": "topk",
+      "ok": true,
+      "secs": 1.3,
+      "timed_out": false,
+      "answer_tail": " = collections.Counter(words)\n    return [word for word, _ in sorted(freq.items(), key=lambda x: (-x[1], x[0]))[:k]]\n```"
+     },
+     {
+      "item": "roman",
+      "ok": false,
+      "secs": 102.7,
+      "timed_out": false,
+      "answer_tail": " rome rome rome rome rome rome rome rome rome rome rome rome rome rome rome rome rome rome rome rome rome rome rome rome"
+     },
+     {
+      "item": "dijkstra",
+      "ok": false,
+      "secs": 2.8,
+      "timed_out": false,
+      "answer_tail": "distances[neighbor] = distance\n                heapq.heappush(queue, (distance, neighbor))\n    \n    return distances\n```"
+     },
+     {
+      "item": "duration",
+      "ok": false,
+      "secs": 103.3,
+      "timed_out": false,
+      "answer_tail": "  0  1  0  1  0  1  0  1  0  1  0  1  0  1  0  1  0  1  0  1  0  1  0  1  0  1  0  1  0  1  0  1  0  1  0  1  0  1  0  1"
+     },
+     {
+      "item": "trie",
+      "ok": false,
+      "secs": 6.5,
+      "timed_out": false,
+      "answer_tail": "   return False\n        # count word frequency\n        for p in word:\n            node.freq -= 1\n        return True\n```"
+     },
+     {
+      "item": "editdist",
+      "ok": true,
+      "secs": 11.3,
+      "timed_out": false,
+      "answer_tail": " + 1,\n                           dp[i][j-1] + 1,\n                           dp[i-1][j-1] + cost)\n    return dp[m][n]\n```"
+     },
+     {
+      "item": "spiral",
+      "ok": false,
+      "secs": 3.5,
+      "timed_out": false,
+      "answer_tail": " in range(bottom, top - 1, -1):\n            result.append(matrix[i][left])\n        right += 1\n    \n    return result\n```"
+     },
+     {
+      "item": "calc",
+      "ok": false,
+      "secs": 103.0,
+      "timed_out": false,
+      "answer_tail": "14\\u2014\\u2014\\u2014\\u2014\\u2014\\u2014\\u2014\\u2014\\u2014\\u2014\\u2014\\u2014\\u2014\\u2014\\u2014\\u2014\\u2014\\u2014\\u2014\\u20"
+     },
+     {
+      "item": "nqueens",
+      "ok": false,
+      "secs": 102.8,
+      "timed_out": false,
+      "answer_tail": "a column set, a column set, a column set, a column set, a column set, a column set, a column set, a column set, a column"
+     },
+     {
+      "item": "toposort",
+      "ok": false,
+      "secs": 3.7,
+      "timed_out": false,
+      "answer_tail": "                queue.append(neighbor)\n\n        visited += 1\n    if visited == n:\n        return order\n    return []\n```"
+     },
+     {
+      "item": "bsearch-bug",
+      "ok": false,
+      "secs": 11.9,
+      "timed_out": false,
+      "answer_tail": "lo + hi) // 2\n        if xs[mid] < target:\n            lo = mid + 1\n        else:\n            hi = mid\n    return lo\n```"
+     },
+     {
+      "item": "tokenbucket",
+      "ok": true,
+      "secs": 11.8,
+      "timed_out": false,
+      "answer_tail": "= now\n        if self._tokens >= cost:\n            self._tokens -= cost\n            return True\n        return False\n```"
+     },
+     {
+      "item": "flatten",
+      "ok": false,
+      "secs": 103.0,
+      "timed_out": false,
+      "answer_tail": "```python\ndef flatten(d):\n    out = {}\n\n    def walk(d):\n        out = {}\n        return out\n\n    walk(d)\n    return out"
+     },
+     {
+      "item": "lru-ttl",
+      "ok": false,
+      "secs": 6.2,
+      "timed_out": false,
+      "answer_tail": ":\n                self.cache.pop(key)\n                self.last_access_times.pop(key)\n        return len(self.cache)\n```"
+     }
+    ],
+    "score": 4,
+    "total": 16,
+    "total_secs": 685,
+    "median_secs": 11.6,
+    "max_secs": 103.3,
+    "timeouts": 0
+   },
+   "tools": {
+    "items": [
+     {
+      "item": "run-tests",
+      "ok": false,
+      "secs": 1.7,
+      "got": "[{\"n\": \"run_command\", \"a\": {\"command\": \"cd /tmp && ls\"}}]"
+     },
+     {
+      "item": "write-file",
+      "ok": false,
+      "secs": 1.1,
+      "got": "': 500, \\'_body\\': \\'{\"error\":{\"type\":\"server_error\",\"code\":\"tool_call_parse_error\",\"message\":\"The model generated tool calls, but none could be parsed.\"}}\\'}'}"
+     },
+     {
+      "item": "no-tool",
+      "ok": true,
+      "secs": 0.6,
+      "got": "HyperText Transfer Protocol."
+     },
+     {
+      "item": "read-then-answer",
+      "ok": true,
+      "secs": 1.9,
+      "got": "step1=True final=The version number declared in `pyproject.toml` is **3.14.7**."
+     },
+     {
+      "item": "read-fix-write",
+      "ok": false,
+      "secs": 2.6,
+      "got": "step1=True wrote=False"
+     }
+    ],
+    "score": 2,
+    "total": 5,
+    "total_secs": 8
+   },
+   "hard": {
+    "items": [
+     {
+      "item": "regex",
+      "ok": false,
+      "secs": 103.2,
+      "timed_out": false,
+      "answer_tail": "222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222"
+     },
+     {
+      "item": "json",
+      "ok": false,
+      "secs": 103.2,
+      "timed_out": false,
+      "answer_tail": " e in [e for e in [e for e in [e for e in [e for e in [e for e in [e for e in [e for e in [e for e in [e for e in [e for"
+     },
+     {
+      "item": "expr",
+      "ok": false,
+      "secs": 103.3,
+      "timed_out": false,
+      "answer_tail": "\n                a = [2]\n                a = [2]\n                a = [2]\n                a = [2]\n                a = [2]"
+     },
+     {
+      "item": "sudoku",
+      "ok": false,
+      "secs": 8.1,
+      "timed_out": false,
+      "answer_tail": "c] = v\n            g[r][c] = v\n            if solve(g):\n                return g\n        return None\n    return None\n```"
+     },
+     {
+      "item": "skyline",
+      "ok": false,
+      "secs": 103.4,
+      "timed_out": false,
+      "answer_tail": " e: e[0])\n    return [e for e in merge(events)]\ndef merge(events, k=1):\n    for e in [e for e in [events for e in events"
+     },
+     {
+      "item": "lfu",
+      "ok": false,
+      "secs": 23.5,
+      "timed_out": false,
+      "answer_tail": "f.cache = {}\n        self.freq = {}\n        self.head = self._Node(0, 0)  # wrong\n```\n\nLet me just give a proper answer."
+     },
+     {
+      "item": "wis",
+      "ok": false,
+      "secs": 103.6,
+      "timed_out": false,
+      "answer_tail": " a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a"
+     },
+     {
+      "item": "decmul",
+      "ok": false,
+      "secs": 104.9,
+      "timed_out": false,
+      "answer_tail": "  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a  a"
+     },
+     {
+      "item": "justify",
+      "ok": false,
+      "secs": 104.2,
+      "timed_out": false,
+      "answer_tail": "  L  L  L  L  L  L  L  L  L  L  L  L  L  L  L  L  L  L  L  L  L  L  L  L  L  L  L  L  L  L  L  L  L  L  L  L  L  L  L  L"
+     },
+     {
+      "item": "puzzle8",
+      "ok": false,
+      "secs": 26.1,
+      "timed_out": false,
+      "answer_tail": "_puzzle)\n                if t not in visited:\n                    visited.add(t)\n                    queue.append(t)\n```"
+     }
+    ],
+    "score": 0,
+    "total": 10,
+    "total_secs": 784,
+    "median_secs": 103.2,
+    "max_secs": 104.9,
+    "timeouts": 0
+   }
+  }
+ ],
+ "load_secs": 28,
+ "loaded": {
+  "used_gib": 28.9,
+  "avail_gib": 7.1,
+  "wired_gib": 26.1,
+  "compressed_gib": 0.9,
+  "swap_gib": 2.35,
+  "pressure_free_pct": 22
+ },
+ "after": {
+  "used_gib": 30.2,
+  "avail_gib": 5.8,
+  "wired_gib": 26.4,
+  "compressed_gib": 0.7,
+  "swap_gib": 1.98,
+  "pressure_free_pct": 22
+ },
+ "unloaded": {
+  "used_gib": 6.3,
+  "avail_gib": 29.7,
+  "wired_gib": 3.1,
+  "compressed_gib": 0.7,
+  "swap_gib": 1.98,
+  "pressure_free_pct": 89
+ }
+}

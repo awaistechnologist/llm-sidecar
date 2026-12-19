@@ -1,0 +1,228 @@
+{
+ "model": "mlx-community/gemma-4-31b-it-4bit",
+ "place": "local",
+ "sets": [
+  "coding",
+  "tools"
+ ],
+ "before": {
+  "used_gib": 9.9,
+  "avail_gib": 26.1,
+  "wired_gib": 3.1,
+  "compressed_gib": 1.1,
+  "swap_gib": 1.97,
+  "pressure_free_pct": 87
+ },
+ "node_mem_before": {
+  "laptop-b": 27.8,
+  "laptop-a": 25.9
+ },
+ "variants": [
+  {
+   "tag": "default",
+   "extra": {},
+   "speed": {
+    "ttft_s": 1.31,
+    "gen_tok_s": 14.6,
+    "tokens": 700,
+    "secs": 49.1
+   },
+   "coding": {
+    "items": [
+     {
+      "item": "rpn",
+      "ok": true,
+      "secs": 52.1,
+      "timed_out": false,
+      "answer_tail": "ck.pop()\n            stack.append(int(a / b))\n        else:\n            stack.append(int(token))\n    return stack[0]\n```"
+     },
+     {
+      "item": "palindrome",
+      "ok": true,
+      "secs": 106.2,
+      "timed_out": false,
+      "answer_tail": "      expand(i, i)\n        # Even length palindromes\n        expand(i, i + 1)\n\n    return s[start : start + max_len]\n```"
+     },
+     {
+      "item": "topk",
+      "ok": true,
+      "secs": 30.5,
+      "timed_out": false,
+      "answer_tail": "phabetically (w)\n    sorted_words = sorted(counts.keys(), key=lambda w: (-counts[w], w))\n    return sorted_words[:k]\n```"
+     },
+     {
+      "item": "roman",
+      "ok": true,
+      "secs": 77.4,
+      "timed_out": false,
+      "answer_tail": "ap[s[i+1]]:\n            total -= roman_map[s[i]]\n        else:\n            total += roman_map[s[i]]\n    return total\n```"
+     },
+     {
+      "item": "dijkstra",
+      "ok": true,
+      "secs": 48.3,
+      "timed_out": false,
+      "answer_tail": "')):\n                distances[v] = distance\n                heapq.heappush(pq, (distance, v))\n\n    return distances\n```"
+     },
+     {
+      "item": "duration",
+      "ok": true,
+      "secs": 189.3,
+      "timed_out": false,
+      "answer_tail": "liers):\n        if value:\n            total_seconds += int(value) * multiplier\n            \n    return total_seconds\n```"
+     },
+     {
+      "item": "trie",
+      "ok": false,
+      "secs": 220.2,
+      "timed_out": false,
+      "answer_tail": "     child.count -= 1\n            if child.count == 0:\n                del parent.children[char]\n        return True\n```"
+     },
+     {
+      "item": "editdist",
+      "ok": true,
+      "secs": 65.8,
+      "timed_out": false,
+      "answer_tail": " - 1],    # insertion\n                    dp[i - 1][j - 1] # substitution\n                )\n    \n    return dp[m][n]\n```"
+     },
+     {
+      "item": "spiral",
+      "ok": true,
+      "secs": 70.8,
+      "timed_out": false,
+      "answer_tail": " range(bottom, top - 1, -1):\n                result.append(matrix[i][left])\n            left += 1\n\n    return result\n```"
+     },
+     {
+      "item": "calc",
+      "ok": true,
+      "secs": 239.5,
+      "timed_out": false,
+      "answer_tail": "ion()\n    if pos < len(tokens):\n        raise ValueError(\"Trailing characters in expression\")\n    \n    return result\n```"
+     },
+     {
+      "item": "nqueens",
+      "ok": true,
+      "secs": 61.7,
+      "timed_out": false,
+      "answer_tail": "\n            diag2.remove(row + col)\n            \n        return count\n\n    return backtrack(0, set(), set(), set())\n```"
+     },
+     {
+      "item": "toposort",
+      "ok": true,
+      "secs": 55.5,
+      "timed_out": false,
+      "answer_tail": "gree[v] == 0:\n                queue.append(v)\n                \n    return topo_order if len(topo_order) == n else []\n```"
+     },
+     {
+      "item": "bsearch-bug",
+      "ok": true,
+      "secs": 74.2,
+      "timed_out": false,
+      "answer_tail": "lo + hi) // 2\n        if xs[mid] < target:\n            lo = mid + 1\n        else:\n            hi = mid\n    return lo\n```"
+     },
+     {
+      "item": "tokenbucket",
+      "ok": true,
+      "secs": 58.9,
+      "timed_out": false,
+      "answer_tail": " = now\n\n        if self.tokens >= cost:\n            self.tokens -= cost\n            return True\n        return False\n```"
+     },
+     {
+      "item": "flatten",
+      "ok": true,
+      "secs": 127.8,
+      "timed_out": false,
+      "answer_tail": "       recurse(v, new_path)\n        else:\n            result[path] = current\n\n    recurse(obj, \"\")\n    return result\n```"
+     },
+     {
+      "item": "lru-ttl",
+      "ok": true,
+      "secs": 197.1,
+      "timed_out": false,
+      "answer_tail": "en__(self):\n        now = self.clock()\n        return sum(1 for k, v in self.cache.items() if now - v[1] < self.ttl)\n```"
+     }
+    ],
+    "score": 15,
+    "total": 16,
+    "total_secs": 1675,
+    "median_secs": 72.5,
+    "max_secs": 239.5,
+    "timeouts": 0
+   },
+   "tools": {
+    "items": [
+     {
+      "item": "run-tests",
+      "ok": true,
+      "secs": 6.1,
+      "got": "[{\"n\": \"run_command\", \"a\": {\"command\": \"pytest -q\"}}]"
+     },
+     {
+      "item": "write-file",
+      "ok": true,
+      "secs": 7.1,
+      "got": "[{\"n\": \"write_file\", \"a\": {\"content\": \"print(\\\"hello world\\\")\\n\", \"path\": \"hello.py\"}}]"
+     },
+     {
+      "item": "no-tool",
+      "ok": true,
+      "secs": 6.3,
+      "got": "HTTP stands for Hypertext Transfer Protocol."
+     },
+     {
+      "item": "read-then-answer",
+      "ok": false,
+      "secs": 6.6,
+      "got": "step1=False"
+     },
+     {
+      "item": "read-fix-write",
+      "ok": true,
+      "secs": 17.8,
+      "got": "step1=True wrote=True"
+     }
+    ],
+    "score": 4,
+    "total": 5,
+    "total_secs": 44
+   }
+  }
+ ],
+ "nodes": [
+  "laptop-a"
+ ],
+ "load_ok": true,
+ "load_secs": 22,
+ "loaded": {
+  "used_gib": 26.0,
+  "avail_gib": 10.0,
+  "wired_gib": 20.6,
+  "compressed_gib": 1.9,
+  "swap_gib": 1.97,
+  "pressure_free_pct": 36
+ },
+ "node_mem_loaded": {
+  "laptop-b": 27.8,
+  "laptop-a": 9.9
+ },
+ "after": {
+  "used_gib": 28.2,
+  "avail_gib": 7.8,
+  "wired_gib": 21.7,
+  "compressed_gib": 1.4,
+  "swap_gib": 1.95,
+  "pressure_free_pct": 34
+ },
+ "node_mem_after": {
+  "laptop-b": 27.7,
+  "laptop-a": 7.8
+ },
+ "unloaded": {
+  "used_gib": 9.0,
+  "avail_gib": 27.0,
+  "wired_gib": 3.2,
+  "compressed_gib": 1.3,
+  "swap_gib": 1.95,
+  "pressure_free_pct": 87
+ }
+}

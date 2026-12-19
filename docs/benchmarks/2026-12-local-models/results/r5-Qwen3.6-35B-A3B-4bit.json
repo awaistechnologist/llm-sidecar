@@ -1,0 +1,527 @@
+{
+ "model": "Qwen3.6-35B-A3B-4bit",
+ "place": "direct",
+ "sets": [
+  "general",
+  "coding",
+  "hard",
+  "tools",
+  "vision"
+ ],
+ "before": {
+  "used_gib": 12.2,
+  "avail_gib": 23.8,
+  "wired_gib": 3.8,
+  "compressed_gib": 0.9,
+  "swap_gib": 2.04,
+  "pressure_free_pct": 86
+ },
+ "variants": [
+  {
+   "tag": "nothink",
+   "extra": {
+    "enable_thinking": false
+   },
+   "speed": {
+    "ttft_s": 0.09,
+    "gen_tok_s": 84.8,
+    "tokens": 589,
+    "secs": 7.0
+   },
+   "general": {
+    "items": [
+     {
+      "item": "math-arith",
+      "ok": true,
+      "secs": 10.2,
+      "timed_out": false,
+      "answer_tail": "\\approx 45,000,000 - 1,200,000 = 43,800,000$. The result $43,894,286$ is close to this estimate.\n\nFinal answer: 43894286"
+     },
+     {
+      "item": "math-word",
+      "ok": true,
+      "secs": 8.9,
+      "timed_out": false,
+      "answer_tail": "e tank is filled per minute, it takes 30 minutes to fill the entire tank ($1 \\div \\frac{1}{30} = 30$).\n\nFinal answer: 30"
+     },
+     {
+      "item": "math-prob",
+      "ok": true,
+      "secs": 15.2,
+      "timed_out": false,
+      "answer_tail": "ide by 9 first: $\\frac{3}{24}$, then by 3: $\\frac{1}{8}$)\n\nSo, the reduced fraction is $\\frac{1}{8}$.\n\nFinal answer: 1/8"
+     },
+     {
+      "item": "math-modular",
+      "ok": true,
+      "secs": 11.3,
+      "timed_out": false,
+      "answer_tail": "yield the same result: $12$.\n\n**Conclusion:**\nThe remainder when $7^{222}$ is divided by $13$ is $12$.\n\nFinal answer: 12"
+     },
+     {
+      "item": "logic-order",
+      "ok": true,
+      "secs": 6.4,
+      "timed_out": false,
+      "answer_tail": "d).\n- *Eli finished last?* Yes (Eli is 5th).\n- *No ties?* Yes.\n\nThe person who finished third is Ana.\n\nFinal answer: Ana"
+     },
+     {
+      "item": "logic-knights",
+      "ok": true,
+      "secs": 9.5,
+      "timed_out": false,
+      "answer_tail": "T. Consistent.\n\n**Conclusion:**\nIn both possible scenarios consistent with the logic, C is a Knave.\n\nFinal answer: knave"
+     },
+     {
+      "item": "logic-trick",
+      "ok": true,
+      "secs": 0.7,
+      "timed_out": false,
+      "answer_tail": "e current count, as that event has already passed and the current inventory is explicitly defined as 3.\n\nFinal answer: 3"
+     },
+     {
+      "item": "count-letters",
+      "ok": false,
+      "secs": 2.4,
+      "timed_out": false,
+      "answer_tail": "ry**:\n    *   c - **r** - a - n - b - e - **r** - y\n    *   Count: 2 'r's\n\nTotal count = 2 + 2 + 2 = 6.\n\nFinal answer: 6"
+     },
+     {
+      "item": "spatial",
+      "ok": true,
+      "secs": 8.3,
+      "timed_out": false,
+      "answer_tail": ". The calculation is consistent.\n\n**Conclusion:**\nThere are 24 small cubes with exactly two red faces.\n\nFinal answer: 24"
+     },
+     {
+      "item": "science",
+      "ok": true,
+      "secs": 6.0,
+      "timed_out": false,
+      "answer_tail": "ce is 8. The digit following it is 9, which is $\\ge 5$, so we round up.\n$$v \\approx 9.9 \\text{ m/s}$$\n\nFinal answer: 9.9"
+     },
+     {
+      "item": "knowledge",
+      "ok": true,
+      "secs": 0.5,
+      "timed_out": false,
+      "answer_tail": "The element with atomic number 74 is **Tungsten**. Its chemical symbol is **W**.\n\nFinal answer: Tungsten, W"
+     },
+     {
+      "item": "instruction",
+      "ok": true,
+      "secs": 0.2,
+      "timed_out": false,
+      "answer_tail": "the tall trees tower tonight"
+     },
+     {
+      "item": "json",
+      "ok": true,
+      "secs": 0.6,
+      "timed_out": false,
+      "answer_tail": "{\"primes\": [83, 89, 97, 101, 103, 107, 109], \"count\": 7}"
+     },
+     {
+      "item": "code-intervals",
+      "ok": true,
+      "secs": 1.5,
+      "timed_out": false,
+      "answer_tail": "          last[1] = max(last[1], current[1])\n        else:\n            merged.append(current)\n    \n    return merged\n```"
+     },
+     {
+      "item": "code-lru",
+      "ok": true,
+      "secs": 2.9,
+      "timed_out": false,
+      "answer_tail": "der.pop(0)\n                del self.cache[oldest_key]\n        self.cache[key] = value\n        self.order.append(key)\n```"
+     },
+     {
+      "item": "code-bug",
+      "ok": true,
+      "secs": 0.7,
+      "timed_out": false,
+      "answer_tail": "```python\ndef fib(n):\n    a, b = 0, 1\n    for _ in range(n):\n        a, b = b, a + b\n    return a\n```"
+     }
+    ],
+    "score": 15,
+    "total": 16,
+    "total_secs": 85,
+    "median_secs": 4.5,
+    "max_secs": 15.2,
+    "timeouts": 0
+   },
+   "coding": {
+    "items": [
+     {
+      "item": "rpn",
+      "ok": true,
+      "secs": 2.0,
+      "timed_out": false,
+      "answer_tail": "zero\n                stack.append(int(a / b))\n        else:\n            stack.append(int(token))\n    return stack[0]\n```"
+     },
+     {
+      "item": "palindrome",
+      "ok": true,
+      "secs": 2.6,
+      "timed_out": false,
+      "answer_tail": "i)\n        # Even length palindromes\n        expand_around_center(i, i + 1)\n    \n    return s[start:start + max_len]\n```"
+     },
+     {
+      "item": "topk",
+      "ok": true,
+      "secs": 0.9,
+      "timed_out": false,
+      "answer_tail": "t = Counter(words)\n    sorted_words = sorted(count.keys(), key=lambda w: (-count[w], w))\n    return sorted_words[:k]\n```"
+     },
+     {
+      "item": "roman",
+      "ok": true,
+      "secs": 3.8,
+      "timed_out": false,
+      "answer_tail": "lue:\n            total -= value\n        else:\n            total += value\n        prev_value = value\n    return total\n```"
+     },
+     {
+      "item": "dijkstra",
+      "ok": true,
+      "secs": 2.9,
+      "timed_out": false,
+      "answer_tail": "    for node in dist:\n        if dist[node] != float('inf'):\n            result[node] = dist[node]\n    return result\n```"
+     },
+     {
+      "item": "duration",
+      "ok": true,
+      "secs": 5.7,
+      "timed_out": false,
+      "answer_tail": "t(minutes) * 60\n    \n    if seconds is not None:\n        total_seconds += int(seconds)\n    \n    return total_seconds\n```"
+     },
+     {
+      "item": "trie",
+      "ok": true,
+      "secs": 6.3,
+      "timed_out": false,
+      "answer_tail": "'end' and no children), remove it\n        if not node[char]:\n            del node[char]\n        \n        return True\n```"
+     },
+     {
+      "item": "editdist",
+      "ok": true,
+      "secs": 2.6,
+      "timed_out": false,
+      "answer_tail": "          else:\n                dp[i][j] = 1 + min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1])\n    return dp[m][n]\n```"
+     },
+     {
+      "item": "spiral",
+      "ok": true,
+      "secs": 3.0,
+      "timed_out": false,
+      "answer_tail": "(bottom, top - 1, -1):\n                result.append(matrix[row][left])\n            left += 1\n    \n    return result\n```"
+     },
+     {
+      "item": "calc",
+      "ok": true,
+      "secs": 15.5,
+      "timed_out": false,
+      "answer_tail": "ns):\n        raise ValueError(f\"Unexpected token {tokens[end_pos]!r} after end of expression\")\n    \n    return value\n```"
+     },
+     {
+      "item": "nqueens",
+      "ok": true,
+      "secs": 2.3,
+      "timed_out": false,
+      "answer_tail": "\n            diag2.remove(row + col)\n        \n        return count\n    \n    return backtrack(0, set(), set(), set())\n```"
+     },
+     {
+      "item": "toposort",
+      "ok": true,
+      "secs": 2.8,
+      "timed_out": false,
+      "answer_tail": "  # If not all nodes are included, there's a cycle\n    if len(result) != n:\n        return []\n    \n    return result\n```"
+     },
+     {
+      "item": "bsearch-bug",
+      "ok": true,
+      "secs": 1.1,
+      "timed_out": false,
+      "answer_tail": "lo + hi) // 2\n        if xs[mid] < target:\n            lo = mid + 1\n        else:\n            hi = mid\n    return lo\n```"
+     },
+     {
+      "item": "tokenbucket",
+      "ok": true,
+      "secs": 2.0,
+      "timed_out": false,
+      "answer_tail": "e = now\n        if self.tokens >= cost:\n            self.tokens -= cost\n            return True\n        return False\n```"
+     },
+     {
+      "item": "flatten",
+      "ok": false,
+      "secs": 2.3,
+      "timed_out": false,
+      "answer_tail": "h_parts) if path_parts else ''\n            result[key] = current\n        return result\n\n    return _flatten(obj, [])\n```"
+     },
+     {
+      "item": "lru-ttl",
+      "ok": false,
+      "secs": 5.5,
+      "timed_out": false,
+      "answer_tail": "key in expired_keys:\n            del self._cache[key]\n\n    def __len__(self) -> int:\n        return len(self._cache)\n```"
+     }
+    ],
+    "score": 14,
+    "total": 16,
+    "total_secs": 61,
+    "median_secs": 2.7,
+    "max_secs": 15.5,
+    "timeouts": 0
+   },
+   "tools": {
+    "items": [
+     {
+      "item": "run-tests",
+      "ok": true,
+      "secs": 0.9,
+      "got": "[{\"n\": \"run_command\", \"a\": {\"command\": \"pytest -q\"}}]"
+     },
+     {
+      "item": "write-file",
+      "ok": true,
+      "secs": 1.0,
+      "got": "[{\"n\": \"write_file\", \"a\": {\"content\": \"print(\\\"hello world\\\")\", \"path\": \"hello.py\"}}]"
+     },
+     {
+      "item": "no-tool",
+      "ok": true,
+      "secs": 0.7,
+      "got": "HTTP stands for HyperText Transfer Protocol."
+     },
+     {
+      "item": "read-then-answer",
+      "ok": true,
+      "secs": 1.7,
+      "got": "step1=True final=The version number declared in pyproject.toml is **3.14.7**."
+     },
+     {
+      "item": "read-fix-write",
+      "ok": true,
+      "secs": 2.9,
+      "got": "step1=True wrote=True"
+     }
+    ],
+    "score": 5,
+    "total": 5,
+    "total_secs": 7
+   },
+   "hard": {
+    "items": [
+     {
+      "item": "regex",
+      "ok": false,
+      "secs": 26.1,
+      "timed_out": false,
+      "answer_tail": "wn node type: {node_type}\")\n    \n    matched, end_pos = evaluate(ast, 0)\n    return matched and end_pos == len(text)\n```"
+     },
+     {
+      "item": "json",
+      "ok": false,
+      "secs": 28.2,
+      "timed_out": false,
+      "answer_tail": "    else:\n                raise ValueError(\"Invalid value 'null'\")\n\n    parser = Parser(s)\n    return parser.parse()\n```"
+     },
+     {
+      "item": "expr",
+      "ok": false,
+      "secs": 35.1,
+      "timed_out": false,
+      "answer_tail": "own function: {name!r}\")\n    \n    tokens = tokenize(expr)\n    parser = Parser(tokens, env)\n    return parser.parse()\n```"
+     },
+     {
+      "item": "sudoku",
+      "ok": true,
+      "secs": 18.6,
+      "timed_out": false,
+      "answer_tail": " False\n    \n    if backtrack(domains, board):\n        return [row[:] for row in board]\n    else:\n        return None\n```"
+     },
+     {
+      "item": "skyline",
+      "ok": true,
+      "secs": 14.0,
+      "timed_out": false,
+      "answer_tail": "t result or result[-1][1] != current_max:\n            result.append((current_x, current_max))\n    \n    return result\n```"
+     },
+     {
+      "item": "lfu",
+      "ok": true,
+      "secs": 12.0,
+      "timed_out": false,
+      "answer_tail": "evict_key]\n            if not self.freq_to_keys[self.min_freq]:\n                del self.freq_to_keys[self.min_freq]\n```"
+     },
+     {
+      "item": "wis",
+      "ok": false,
+      "secs": 20.6,
+      "timed_out": false,
+      "answer_tail": "cluded, move to i-1\n            i = i - 1\n    \n    result_indices.sort()\n    \n    return (dp[n - 1], result_indices)\n```"
+     },
+     {
+      "item": "decmul",
+      "ok": true,
+      "secs": 14.7,
+      "timed_out": false,
+      "answer_tail": "g_b)\n    \n    if is_negative and result_str != \"0\":\n        result_str = \"-\" + result_str\n    \n    return result_str\n```"
+     },
+     {
+      "item": "justify",
+      "ok": false,
+      "secs": 5.3,
+      "timed_out": false,
+      "answer_tail": "* num_spaces_to_add)\n            \n            result.append(''.join(parts))\n            i = j\n    \n    return result\n```"
+     },
+     {
+      "item": "puzzle8",
+      "ok": true,
+      "secs": 11.2,
+      "timed_out": false,
+      "answer_tail": "non_zero)):\n            if non_zero[i] > non_zero[j]:\n                inversions += 1\n    return inversions % 2 == 0\n```"
+     }
+    ],
+    "score": 5,
+    "total": 10,
+    "total_secs": 186,
+    "median_secs": 16.6,
+    "max_secs": 35.1,
+    "timeouts": 0
+   },
+   "vision": {
+    "items": [
+     {
+      "item": "ocr-invoice",
+      "ok": true,
+      "secs": 2.9,
+      "timed_out": false,
+      "answer_tail": "The invoice number shown in the image is **QX-48217-B**.\n\nFinal answer: QX-48217-B"
+     },
+     {
+      "item": "count-shapes",
+      "ok": true,
+      "secs": 4.3,
+      "timed_out": false,
+      "answer_tail": " circle \u2192 \u2705 count = 7\n- Red square \u2192 skip\n\n\u2192 3 red circles in row 4.\n\n---\n\nTotal: 2 + 1 + 1 + 3 = **7**\n\nFinal answer: 7"
+     },
+     {
+      "item": "chart-sum",
+      "ok": true,
+      "secs": 2.5,
+      "timed_out": false,
+      "answer_tail": " \n\nNow, sum them up:\n\n34 + 58 = 92  \n92 + 47 = 139  \n139 + 71 = 210  \n210 + 26 = 236  \n236 + 63 = 299\n\nFinal answer: 299"
+     },
+     {
+      "item": "chart-second",
+      "ok": true,
+      "secs": 2.1,
+      "timed_out": false,
+      "answer_tail": "ordering by bar height:\n1. Thu (highest)\n2. Sat (second highest)\n3. Tue\n4. Wed\n5. Mon\n6. Fri (lowest)\n\nFinal answer: Sat"
+     },
+     {
+      "item": "table-total",
+      "ok": true,
+      "secs": 3.3,
+      "timed_out": false,
+      "answer_tail": "umming all these:\n\n50.00  \n+14.50 \u2192 64.50  \n+18.60 \u2192 83.10  \n+19.90 \u2192 103.00  \n+16.20 \u2192 **119.20**\n\nFinal answer: 119.20"
+     },
+     {
+      "item": "spatial-row",
+      "ok": true,
+      "secs": 1.3,
+      "timed_out": false,
+      "answer_tail": "e  \n\nThe object immediately to the **right** of the orange circle is the **purple square**.\n\nFinal answer: purple square"
+     },
+     {
+      "item": "code-screenshot",
+      "ok": true,
+      "secs": 4.3,
+      "timed_out": false,
+      "answer_tail": " even \u2192 `total += 4 * 2 = 8` \u2192 total = 30  \n\nFinal value returned: **30**\n\nSo the program prints: `30`\n\nFinal answer: 30"
+     },
+     {
+      "item": "clock",
+      "ok": true,
+      "secs": 1.6,
+      "timed_out": false,
+      "answer_tail": "ds to 10 minutes (since each number represents 5 minutes: 2 \u00d7 5 = 10).\n\nTherefore, the time is 4:10.\n\nFinal answer: 4:10"
+     },
+     {
+      "item": "flow-path",
+      "ok": true,
+      "secs": 2.0,
+      "timed_out": false,
+      "answer_tail": "Q)\n- Q has no outgoing arrow \u2014 stop.\n\nSo the sequence of visited nodes after START is: T, R, Z, Q\n\nFinal answer: T>R>Z>Q"
+     },
+     {
+      "item": "line-peak",
+      "ok": true,
+      "secs": 2.5,
+      "timed_out": false,
+      "answer_tail": "ine occurs in **May**, reaching approximately 67, which is higher than any other month for Product B.\n\nFinal answer: May"
+     },
+     {
+      "item": "line-cross",
+      "ok": true,
+      "secs": 3.9,
+      "timed_out": false,
+      "answer_tail": "~30 \u2192 **A > B** \u2705\n\nSo, Product A is higher than Product B in **April, June, and August** \u2192 **3 months**\n\nFinal answer: 3"
+     },
+     {
+      "item": "ocr-word",
+      "ok": true,
+      "secs": 3.1,
+      "timed_out": false,
+      "answer_tail": " hour\n\nWe are asked for the **4th word on the 3rd line**.\n\nFrom above, Line 3, 4th word is: **each**\n\nFinal answer: each"
+     },
+     {
+      "item": "grid-colour",
+      "ok": true,
+      "secs": 2.9,
+      "timed_out": false,
+      "answer_tail": " Orange  \n  Column 2: Red  \n  Column 3: Purple  \n  Column 4: Green  \n\nSo, row 2, column 3 is **Red**.\n\nFinal answer: Red"
+     },
+     {
+      "item": "math-image",
+      "ok": true,
+      "secs": 3.3,
+      "timed_out": false,
+      "answer_tail": " 3: Perform addition and subtraction from left to right**\n\n391 + 12 = **403**\n\n403 - 9 = **394**\n\n---\n\nFinal answer: 394"
+     }
+    ],
+    "score": 14,
+    "total": 14,
+    "total_secs": 40,
+    "median_secs": 2.9,
+    "max_secs": 4.3,
+    "timeouts": 0
+   }
+  }
+ ],
+ "load_secs": 11,
+ "loaded": {
+  "used_gib": 29.4,
+  "avail_gib": 6.6,
+  "wired_gib": 22.7,
+  "compressed_gib": 1.3,
+  "swap_gib": 2.81,
+  "pressure_free_pct": 31
+ },
+ "after": {
+  "used_gib": 29.7,
+  "avail_gib": 6.3,
+  "wired_gib": 22.8,
+  "compressed_gib": 2.1,
+  "swap_gib": 2.65,
+  "pressure_free_pct": 29
+ },
+ "unloaded": {
+  "used_gib": 9.8,
+  "avail_gib": 26.2,
+  "wired_gib": 3.5,
+  "compressed_gib": 2.0,
+  "swap_gib": 2.65,
+  "pressure_free_pct": 84
+ }
+}

@@ -1,0 +1,149 @@
+{
+ "model": "mlx-community/Qwen3-Coder-Next-4bit",
+ "place": "Tensor:MlxRing",
+ "sets": [
+  "hard"
+ ],
+ "before": {
+  "used_gib": 8.8,
+  "avail_gib": 27.2,
+  "wired_gib": 3.0,
+  "compressed_gib": 0.7,
+  "swap_gib": 3.81,
+  "pressure_free_pct": 89
+ },
+ "node_mem_before": {
+  "laptop-b": 29.7,
+  "laptop-a": 27.0
+ },
+ "variants": [
+  {
+   "tag": "default",
+   "extra": {},
+   "speed": {
+    "ttft_s": 0.55,
+    "gen_tok_s": 38.1,
+    "tokens": 700,
+    "secs": 18.9
+   },
+   "hard": {
+    "items": [
+     {
+      "item": "regex",
+      "ok": false,
+      "secs": 119.1,
+      "timed_out": false,
+      "answer_tail": "    for alt in alternatives:\n        if try_alternative(alt, 0, len(text)):\n            return True\n    return False\n```"
+     },
+     {
+      "item": "json",
+      "ok": false,
+      "secs": 71.4,
+      "timed_out": false,
+      "answer_tail": "skip_whitespace(s, pos)\n    if pos != len(s):\n        error(\"Unexpected trailing characters\", pos)\n\n    return value\n```"
+     },
+     {
+      "item": "expr",
+      "ok": false,
+      "secs": 67.7,
+      "timed_out": false,
+      "answer_tail": "ens):\n        raise ValueError(f\"Unexpected token after expression: {tokens[pos[0]]}\")\n    \n    return float(result)\n```"
+     },
+     {
+      "item": "sudoku",
+      "ok": true,
+      "secs": 20.3,
+      "timed_out": false,
+      "answer_tail": "urn False\n    \n    # Start solving\n    if solve_recursive(board):\n        return board\n    else:\n        return None\n```"
+     },
+     {
+      "item": "skyline",
+      "ok": false,
+      "secs": 12.9,
+      "timed_out": false,
+      "answer_tail": "\n        # Keep only the last point if there's only one point or last point is 0\n        pass\n    \n    return result\n```"
+     },
+     {
+      "item": "lfu",
+      "ok": true,
+      "secs": 15.4,
+      "timed_out": false,
+      "answer_tail": "eq_to_keys:\n            self.freq_to_keys[1] = {}\n        self.freq_to_keys[1][key] = None\n        self.min_freq = 1\n```"
+     },
+     {
+      "item": "wis",
+      "ok": true,
+      "secs": 65.3,
+      "timed_out": false,
+      "answer_tail": "         i -= 1\n    \n    # Sort the indices as required\n    result_indices.sort()\n    return (dp[n], result_indices)\n```"
+     },
+     {
+      "item": "decmul",
+      "ok": true,
+      "secs": 35.9,
+      "timed_out": false,
+      "answer_tail": "\"-0\" or \"-00\"\n            if result_str[1:].lstrip('0') == \"\":\n                return \"0\"\n    \n    return result_str\n```"
+     },
+     {
+      "item": "justify",
+      "ok": true,
+      "secs": 14.5,
+      "timed_out": false,
+      "answer_tail": "   \n            line = ''.join(line_parts)\n        \n        result.append(line)\n        i = j\n    \n    return result\n```"
+     },
+     {
+      "item": "puzzle8",
+      "ok": true,
+      "secs": 33.0,
+      "timed_out": false,
+      "answer_tail": "      queue.append((new_board, new_blank_idx, moves + 1))\n    \n    # Should not reach here if solvable\n    return -1\n```"
+     }
+    ],
+    "score": 6,
+    "total": 10,
+    "total_secs": 456,
+    "median_secs": 34.5,
+    "max_secs": 119.1,
+    "timeouts": 0
+   }
+  }
+ ],
+ "nodes": [
+  "laptop-a",
+  "laptop-b"
+ ],
+ "load_ok": true,
+ "load_secs": 31,
+ "loaded": {
+  "used_gib": 28.5,
+  "avail_gib": 7.5,
+  "wired_gib": 24.5,
+  "compressed_gib": 0.7,
+  "swap_gib": 4.37,
+  "pressure_free_pct": 28
+ },
+ "node_mem_loaded": {
+  "laptop-b": 7.8,
+  "laptop-a": 7.3
+ },
+ "after": {
+  "used_gib": 29.4,
+  "avail_gib": 6.6,
+  "wired_gib": 24.5,
+  "compressed_gib": 0.3,
+  "swap_gib": 4.25,
+  "pressure_free_pct": 29
+ },
+ "node_mem_after": {
+  "laptop-b": 7.8,
+  "laptop-a": 6.6
+ },
+ "unloaded": {
+  "used_gib": 7.6,
+  "avail_gib": 28.4,
+  "wired_gib": 3.1,
+  "compressed_gib": 0.2,
+  "swap_gib": 4.24,
+  "pressure_free_pct": 90
+ }
+}
