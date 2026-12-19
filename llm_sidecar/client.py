@@ -24,7 +24,7 @@ from typing import AsyncIterator, Iterable
 
 import httpx
 
-from . import local
+from . import local, private
 from .config import Config
 from .types import Completion, SidecarError, Usage
 
@@ -248,6 +248,8 @@ def complete(
     Ollama, which has no such facility — silently, because the sensible
     fallback for a local model is simply to answer without it, and raising
     would make `web=True` unusable as a default."""
+    private.check_model(model, config)
+    private.check_messages(messages)
     if model.startswith((CLAUDE_PREFIX, CLAUDE_API_PREFIX)):
         _text_only(model, messages, extra)
     if model.startswith(CLAUDE_PREFIX):
@@ -378,6 +380,8 @@ async def stream(
 
     Retries only before the first token — once tokens are out the door the
     consumer has already seen them, and a retry would duplicate the prefix."""
+    private.check_model(model, config)
+    private.check_messages(messages)
     if model.startswith((CLAUDE_PREFIX, CLAUDE_API_PREFIX)):
         _text_only(model, messages, extra)
     if model.startswith(CLAUDE_PREFIX):

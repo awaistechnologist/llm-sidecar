@@ -13,6 +13,20 @@ aimed at whoever reported it. State what changed, what now breaks, and what
 to do instead. Anything that does not demand a change belongs in Added,
 Fixed or Changed.
 
+## [0.15.0] — 2026-12-19
+
+### Added
+- **`local_only`: keep a request on this machine.** For an app that promises
+  its users nothing leaves their computer. Set `"local_only": true` on a chat,
+  embeddings or rank request, send `X-Sidecar-Local-Only: 1` on any request, or
+  use `with llm_sidecar.local_only():` in code. Your content then goes only to
+  a model running here; otherwise the request is refused and says why. Refused:
+  cloud and Claude models, web search and page reads, a model server on another
+  machine, an EXO cluster, an Ollama cloud model, a proxied address, and images
+  given by web address. With `auto`, a pin that isn't local is passed over.
+  Replies carry `x_sidecar.local_only: true`, so a client can tell that the
+  daemon is new enough to have applied it.
+
 ## [0.14.1] — 2026-12-19
 
 ### Fixed

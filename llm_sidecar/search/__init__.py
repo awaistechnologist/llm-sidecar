@@ -19,6 +19,8 @@ from ..config import Config
 from ..types import SearchResult, SidecarError
 from . import ddg, searxng
 
+from .. import private
+
 logger = logging.getLogger("llm_sidecar.search")
 
 PROVIDERS = {"ddg": ddg, "searxng": searxng}
@@ -110,6 +112,7 @@ def search(
     """Search the web. Returns [] rather than raising when a provider is down —
     callers treat "no evidence" and "search broken" the same way, and an
     exception here would take down whatever it was feeding."""
+    private.forbid("a web search")
     from .. import cache, config as config_mod
 
     config = config or config_mod.load()
@@ -179,6 +182,7 @@ def read_url(url: str, config: Config | None = None, max_chars: int = 20000) -> 
     port — good enough to feed a model, and it doesn't drag in a parser tree.
     Raises on fetch failure, since a caller asking for one specific URL wants
     to know it failed (unlike search, where empty is a normal answer)."""
+    private.forbid("reading a web page")
     from .. import cache, config as config_mod
 
     config = config or config_mod.load()

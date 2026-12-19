@@ -31,7 +31,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from starlette.concurrency import run_in_threadpool
 
-from . import Sidecar, __version__, caller, client, local
+from . import Sidecar, __version__, caller, client, local, private
 from .config import Config
 from .types import NoWorkingModel, SidecarError
 
@@ -95,6 +95,7 @@ class EmbedRequest(BaseModel):
     # "query" | "document" | "symmetric" — selects the task prefix the model
     # was trained with. Retrieval means embedding these differently.
     task: str = "symmetric"
+    local_only: bool = False
 
 
 class RankRequest(BaseModel):
@@ -102,6 +103,7 @@ class RankRequest(BaseModel):
     candidates: list[str]
     model: str = ""
     top_k: int | None = None
+    local_only: bool = False
 
 
 class AskRequest(BaseModel):
@@ -196,6 +198,8 @@ class ChatRequest(BaseModel):
     # there was no way to ask for "powerful" and "best" together; a separate
     # field is clearer than inventing a compound alias.
     budget: str = ""
+    # Refuse anything that would leave this machine (private.py).
+    local_only: bool = False
     # Passed straight through to the provider, which enforces it at decode
     # time. Both Ollama's shim and OpenRouter accept a full json_schema.
     response_format: dict | None = None
@@ -264,6 +268,8 @@ def create_app(config: Config | None = None) -> FastAPI:
     # request is not worth looking up.
     @app.middleware("http")
     async def note_caller(request, call_next):
+        if request.headers.get(private.HEADER, "").strip().lower() in ("1", "true", "yes"):
+            private.require()
         if request.method == "POST":
             peer = request.client
             caller.current.set(await run_in_threadpool(
@@ -362,6 +368,8 @@ def create_app(config: Config | None = None) -> FastAPI:
         Local-only today: OpenRouter proxies chat completions and lists no
         embedding models at all."""
         texts = [req.input] if isinstance(req.input, str) else req.input
+        if req.local_only:
+            private.require()
         result = _op(sidecar.embed_batch, texts, model=req.model or None, task=req.task)
         return {
             "object": "list",
@@ -370,7 +378,8 @@ def create_app(config: Config | None = None) -> FastAPI:
                      for i, v in enumerate(result.vectors)],
             "usage": {"prompt_tokens": 0, "total_tokens": 0},
             "x_sidecar": {"dimensions": result.dimensions,
-                          "dedicated_model": result.dedicated},
+                          "dedicated_model": result.dedicated,
+                          "local_only": private.active()},
         }
 
     @app.post("/v1/rank")
@@ -379,6 +388,8 @@ def create_app(config: Config | None = None) -> FastAPI:
         it exists because ranking is what people actually want embeddings for,
         and doing it correctly needs the query and documents embedded with
         different task prefixes."""
+        if req.local_only:
+            private.require()
         return {"results": _op(sidecar.rank, req.query, req.candidates,
                                model=req.model or None, top_k=req.top_k)}
 
@@ -850,7 +861,12 @@ def create_app(config: Config | None = None) -> FastAPI:
         if not req.messages:
             raise HTTPException(status_code=400, detail="`messages` must not be empty.")
 
+        if req.local_only:
+            private.require()
         target = resolve_target(req.model)
+        if private.active() and "model" in target:
+            # Refused here so a stream fails with a status, not half-way in.
+            _op(private.check_model, target["model"], cfg)
         if req.budget and "model" not in target:
             if req.budget not in BUDGET_ALIASES:
                 raise HTTPException(status_code=400, detail=f"Unknown budget {req.budget!r}.")
@@ -917,6 +933,9 @@ def create_app(config: Config | None = None) -> FastAPI:
                 "cached": completion.cached,
                 "latency_s": completion.latency_s,
                 "requested_model": req.model,
+                # Proof the rule was applied: a daemon too old to know the
+                # field ignores it and does not send this back.
+                "local_only": private.active(),
             },
         }
 
@@ -986,6 +1005,7 @@ async def _stream_body(sidecar, rid, created, msgs, target, req):
                 "x_sidecar": {
                     "cost_usd": usage.cost_usd,
                     "local": local.is_local(model),
+                    "local_only": private.active(),
                     "streamed": True,
                 },
             }) + "\n\n"

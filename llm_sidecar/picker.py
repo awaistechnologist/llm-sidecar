@@ -21,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 
-from . import catalogue, local
+from . import catalogue, local, private
 from .config import Config
 from .types import ModelInfo, NoWorkingModel, Pick
 
@@ -337,6 +337,12 @@ def pick(
 
     cand = [c for c in candidates(config, budget, tier, tools=tools)
             if not exclude or c not in exclude]
+    if private.active():
+        cand = [c for c in cand if not private.why_not(c, config)]
+        if not cand:
+            raise NoWorkingModel(
+                "local_only: no model on this machine can take this request. "
+                "Install one (llm-sidecar pull) or start the server that has it.")
 
     # Without a key, cloud candidates can only fail — drop them so we don't
     # burn the attempt allowance discovering that one at a time.
@@ -365,7 +371,7 @@ def pick(
 
     for wave in _waves(cand):
         with ThreadPoolExecutor(max_workers=len(wave)) as pool:
-            results = list(pool.map(lambda m: (m, *pretest(m, config)), wave))
+            results = list(pool.map(private.in_context(lambda m: (m, *pretest(m, config))), wave))
 
         for model_id, ok, reason in results:
             attempts.append({"id": model_id, "ok": ok, "reason": reason})

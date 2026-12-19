@@ -24,6 +24,7 @@ from __future__ import annotations
 import logging
 from concurrent.futures import ThreadPoolExecutor
 
+from . import private
 from .config import Config
 from .types import Answer, SearchResult, SidecarError
 
@@ -91,7 +92,7 @@ def gather(question: str, config: Config, query: str | None = None,
     to_read = results[:read_pages]
     workers = max(1, min(config.max_search_workers, len(to_read)))
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        docs = list(pool.map(lambda r: _fetch(r, config, page_chars), to_read))
+        docs = list(pool.map(private.in_context(lambda r: _fetch(r, config, page_chars)), to_read))
 
     # Anything past read_pages contributes its snippet — cheap extra coverage
     # in case the pages we fetched turn out to be the wrong ones.

@@ -39,9 +39,11 @@ from . import (
     local,
     ops,
     picker,
+    private,
     verify as verify_mod,
 )
 from .config import Config
+from .private import LocalOnlyError, local_only
 from .types import (
     Answer,
     ClaimVerdict,
@@ -57,10 +59,12 @@ from .types import (
 
 logger = logging.getLogger("llm_sidecar")
 
-__version__ = "0.14.1"
+__version__ = "0.15.0"
 
 __all__ = [
     "Sidecar",
+    "LocalOnlyError",
+    "local_only",
     "Answer",
     "Embedding",
     "Config",
@@ -131,10 +135,13 @@ class Sidecar:
         tier = tier or self.config.default_tier
         budget = budget or self.config.default_budget
         pinned = self.config.tier_model(tier)
-        if pinned:
+        here = private.active()
+        if pinned and not (here and private.why_not(pinned, self.config)):
             return pinned
+        if here:
+            budget = "free"     # the only budget that has local models in it
 
-        key = f"{tier}:{budget}" + (":tools" if tools else "")
+        key = f"{tier}:{budget}" + (":tools" if tools else "") + (":local" if here else "")
         with self._lock:
             hit = self._resolved.get(key)
             if hit and (time.time() - hit[1]) < self.config.resolution_ttl_seconds:
@@ -193,6 +200,7 @@ class Sidecar:
         tools: list[dict] | None = None,
         tool_choice: str | dict | None = None,
         extra: dict | None = None,
+        local_only: bool = False,
     ) -> Completion:
         """A completion. Pass `messages` for a real conversation, or
         `prompt`/`system` for the one-shot case. Give a `model` to pin one, or
@@ -202,6 +210,9 @@ class Sidecar:
         to call comes back in `tool_calls`, and running them is the caller's
         job. `extra` is any other request field to pass on (stop, seed, top_p;
         see client.REQUEST_FIELDS).
+
+        `local_only=True` calls only a model on this machine, or raises
+        LocalOnlyError (see private.py).
 
         On a hard failure from an auto-picked model we rotate to a different
         verified model and try once more — the client has already exhausted
@@ -216,7 +227,18 @@ class Sidecar:
         extra = client.request_extras({"tools": tools, "tool_choice": tool_choice,
                                        **(extra or {})})
         wants_tools = bool(extra.get("tools"))
+        if local_only:
+            kwargs = dict(messages=msgs, tier=tier, budget=budget, model=model,
+                          max_tokens=max_tokens, temperature=temperature, operation=operation,
+                          web=web, web_results=web_results, response_format=response_format,
+                          tools=tools, tool_choice=tool_choice, extra=extra)
+            with private.local_only():
+                return self.complete(**kwargs)
+        if web:
+            private.forbid("web retrieval")
         chosen = model or self.model_for(tier, budget, tools=wants_tools)
+        # Before the cache: a cached cloud answer is still a cloud model's.
+        private.check_model(chosen, self.config)
         # Web-retrieving calls are never cached: the whole reason to pay for
         # retrieval is that the answer might have changed since last time.
         #
@@ -404,7 +426,7 @@ class Sidecar:
                 return Completion(text="", model="", usage=Usage())
 
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            return list(pool.map(one, prompts))
+            return list(pool.map(private.in_context(one), prompts))
 
     def _record(self, done: Completion, operation: str) -> None:
         if self.config.ledger_enabled:
@@ -445,6 +467,7 @@ class Sidecar:
 
         Check `.grounded` before trusting `.text` — False means the sources
         didn't contain the answer and the text says what was missing."""
+        private.forbid("answering from the web")
         return answer_mod.answer_question(
             question, self.config, sidecar=self, query=query, model=model,
             tier=tier, max_sources=max_sources, read_pages=read_pages, via=via,
@@ -477,6 +500,7 @@ class Sidecar:
         return embed_mod.rank(query, candidates, self.config, model=model, top_k=top_k)
 
     def verify(self, claims: list[str], model: str | None = None) -> list[ClaimVerdict]:
+        private.forbid("checking claims against the web")
         return verify_mod.verify_claims(claims, self.config, model=model, sidecar=self)
 
     def extract_claims(self, text: str, model: str | None = None) -> list[str]:

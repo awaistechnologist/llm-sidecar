@@ -19,6 +19,7 @@ from __future__ import annotations
 import logging
 from concurrent.futures import ThreadPoolExecutor
 
+from . import private
 from .config import Config
 from .types import ClaimVerdict, SidecarError
 
@@ -96,7 +97,7 @@ def gather_all(claims: list[str], config: Config) -> dict[str, list[dict]]:
         return {c: gather_evidence(c, config) for c in claims}
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        futures = {c: pool.submit(gather_evidence, c, config) for c in claims}
+        futures = {c: pool.submit(private.in_context(gather_evidence), c, config) for c in claims}
         out = {}
         for claim, fut in futures.items():
             try:
@@ -143,7 +144,7 @@ def _escalate(
     workers = max(1, min(config.max_search_workers, len(targets)))
     with ThreadPoolExecutor(max_workers=workers) as pool:
         futures = {
-            c: pool.submit(_fetch_pages, c, evidence_by_claim.get(c, []), config)
+            c: pool.submit(private.in_context(_fetch_pages), c, evidence_by_claim.get(c, []), config)
             for c in targets
         }
         return {c: f.result() for c, f in futures.items()}
@@ -240,7 +241,7 @@ def verify_claims(
         graded_batches = [grade(chunks[0])]
     else:
         with ThreadPoolExecutor(max_workers=min(len(chunks), config.max_verify_workers)) as pool:
-            graded_batches = list(pool.map(grade, chunks))
+            graded_batches = list(pool.map(private.in_context(grade), chunks))
 
     verdicts: list[ClaimVerdict] = []
     for chunk, graded in zip(chunks, graded_batches):

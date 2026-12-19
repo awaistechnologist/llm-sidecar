@@ -25,6 +25,7 @@ used when present and their absence is normal.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import os
@@ -75,6 +76,18 @@ EMBED_TYPES = ("embedding", "embeddings", "embed")
 EMBED_NAMES = ("embed", "bge-", "e5-", "gte-", "minilm", "sentence-t5", "colbert")
 
 
+def is_loopback(host: str) -> bool:
+    """Whether a hostname is this machine. Parsed as an address, because
+    "127.example.com" is somebody else's."""
+    if host == "localhost":
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return ip.is_loopback or ip.is_unspecified
+
+
 @dataclass(frozen=True)
 class Server:
     name: str
@@ -85,7 +98,7 @@ class Server:
     @property
     def on_this_machine(self) -> bool:
         host = (urlparse(self.url).hostname or "").lower()
-        return host in ("localhost", "::1") or host.startswith("127.")
+        return is_loopback(host)
 
     @property
     def headers(self) -> dict:
@@ -381,6 +394,15 @@ EXO_PLACE_TIMEOUT = 300.0
 
 def _is_exo(data: dict) -> bool:
     return any(m.get("owned_by") == "exo" for m in data.get("data") or [])
+
+
+def is_cluster(srv: Server) -> bool:
+    """True for a server that can run a model on other machines (EXO), and
+    for one that did not answer the question: not knowing is not local."""
+    if srv.name == "exo" or urlparse(srv.url).port == 52415:
+        return True
+    data = _get(srv, "/v1/models", 3.0)
+    return data is None or _is_exo(data)
 
 
 def _exo_instances(srv: Server, timeout: float = 5.0) -> tuple[dict[str, list[dict]], dict]:

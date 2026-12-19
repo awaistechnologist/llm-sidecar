@@ -1255,6 +1255,26 @@ pytest
 152 tests, fully offline — every network path is stubbed. Live-provider
 behaviour is verified by hand.
 
+## Keeping a request on this machine
+
+`auto` follows your pins and budget, which can point at a cloud model. An app
+that must not let data leave should say so on every request:
+
+```bash
+curl http://127.0.0.1:4001/v1/chat/completions -H 'Content-Type: application/json' \
+  -d '{"model": "auto", "local_only": true,
+       "messages": [{"role": "user", "content": "hello"}]}'
+```
+
+The sidecar uses a model on this machine or answers with an error that says why
+not. It never falls back to the cloud. Check that the reply has
+`x_sidecar.local_only: true` (in the last frame when streaming): a daemon older
+than 0.15.0 ignores the field and does not send that. `X-Sidecar-Local-Only: 1`
+does the same as a header, for `/v1/embeddings`, `/v1/rank` and `/ops/*` too.
+
+It covers where the sidecar sends your content. What a model server does with a
+request it receives is that server's business.
+
 ## Licence
 
 MIT.

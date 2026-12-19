@@ -22,7 +22,7 @@ import math
 
 import httpx
 
-from . import local
+from . import local, private
 from .config import Config
 from .types import Embedding, SidecarError
 
@@ -139,6 +139,8 @@ def embed(texts: list[str], config: Config, model: str | None = None,
     if not dedicated:
         logger.warning(f"{model} is a chat model, not an embedding model — "
                        "vectors will be weaker. `ollama pull nomic-embed-text` improves this.")
+
+    private.check_model(model, config)
 
     prefix = prefix_for(model, task)
     prepared = [prefix + t for t in texts] if prefix else texts
