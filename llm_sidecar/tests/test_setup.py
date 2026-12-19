@@ -3,6 +3,8 @@ every probe reads from it: no network, nothing installed, nothing run."""
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from llm_sidecar import setup
@@ -31,6 +33,7 @@ def world(monkeypatch):
     from llm_sidecar import claude_cli, client, code, embed, hardware, local, picker, searxng_native, service
 
     monkeypatch.setattr(setup.shutil, "which", lambda name: f"/bin/{name}" if name in w["which"] else None)
+    monkeypatch.setattr(setup.platform, "system", lambda: "Darwin")   # also on Windows CI
     monkeypatch.setattr(setup, "_apple_silicon", lambda: True)
     monkeypatch.setattr(setup, "_ollama_running", lambda cfg: w["ollama"])
     monkeypatch.setattr(setup, "_wait_ollama", lambda cfg, seconds=20: w["ollama"])

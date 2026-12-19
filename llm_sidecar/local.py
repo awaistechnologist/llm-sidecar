@@ -56,7 +56,8 @@ WELL_KNOWN = (
 # oMLX take reasoning_effort, mlx-vlm and oMLX take enable_thinking, and
 # llama.cpp and vLLM read it from chat_template_kwargs. Sent together because
 # a server ignores the ones it does not know; one that rejects them instead
-# (HTTP 400/422) is remembered in _plain and asked again without.
+# (HTTP 400/422) is asked again without them, and remembered in _plain only
+# if that then works.
 NO_THINK = {
     "reasoning_effort": "none",
     "enable_thinking": False,
@@ -183,14 +184,21 @@ def no_think_fields(model: str, config: Config) -> dict:
 
 
 def refused_extras(model: str, payload: dict, status: int) -> bool:
-    """A strict server rejected the request, and the request carried the
-    no-think fields: strip them, remember, and say it is worth one retry."""
+    """The server rejected a request that carried the no-think fields: strip
+    them and say it is worth one retry. Nothing is remembered yet. A 400 also
+    means "prompt too long" and the like, so only a retry that succeeds shows
+    the fields were the problem (see remember_plain)."""
     if status not in (400, 422) or not any(k in payload for k in NO_THINK):
         return False
     for k in NO_THINK:
         payload.pop(k, None)
-    _plain.add(split(model)[0])
     return True
+
+
+def remember_plain(model: str) -> None:
+    """This server answered only without the no-think fields: stop sending
+    them to it."""
+    _plain.add(split(model)[0])
 
 
 # ── what a server has ────────────────────────────────────────────────────

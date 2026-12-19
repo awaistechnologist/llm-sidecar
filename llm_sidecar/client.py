@@ -237,6 +237,7 @@ def complete(
     response_format: dict | None = None,
     extra: dict | None = None,
     _placed: bool = False,
+    _bare: bool = False,
 ) -> Completion:
     """One blocking completion, retrying transient throttling with backoff.
 
@@ -283,7 +284,9 @@ def complete(
         # json_schema, and enforce it at decode time. That is strictly better
         # than asking a model nicely and parsing whatever comes back.
         payload["response_format"] = response_format
-    payload.update(_no_think(model, config, extra))
+    # `_bare` is the retry after a refusal: the same call without them.
+    if not _bare:
+        payload.update(_no_think(model, config, extra))
     payload.update(extra or {})
     if web and not is_local:
         payload["plugins"] = [{"id": WEB_PLUGIN_ID, "max_results": web_results}]
@@ -312,6 +315,8 @@ def complete(
                 raise UpstreamError(
                     f"{model}: used all {max_tokens} tokens thinking and gave no answer; "
                     "raise max_tokens", status=0)
+            if _bare:
+                local.remember_plain(model)
             return Completion(
                 text=text,
                 model=model,
@@ -339,14 +344,16 @@ def complete(
                 return complete(messages, model, config, max_tokens=max_tokens,
                                 temperature=temperature, web=web, web_results=web_results,
                                 retry_on_throttle=retry_on_throttle,
-                                response_format=response_format, extra=extra, _placed=True)
+                                response_format=response_format, extra=extra, _placed=True,
+                                _bare=_bare)
             if local.is_server_model(model) and local.refused_extras(model, payload, status):
-                # A strict server rejected the no-think fields. Once more
-                # without them; it is remembered for later calls.
+                # Perhaps a strict server rejecting the no-think fields.
+                # Once more without them.
                 return complete(messages, model, config, max_tokens=max_tokens,
                                 temperature=temperature, web=web, web_results=web_results,
                                 retry_on_throttle=retry_on_throttle,
-                                response_format=response_format, extra=_plain(extra))
+                                response_format=response_format, extra=_plain(extra),
+                                _placed=_placed, _bare=True)
             raise
     raise AssertionError("unreachable")  # loop always returns or raises
 
@@ -361,6 +368,7 @@ async def stream(
     response_format: dict | None = None,
     extra: dict | None = None,
     _placed: bool = False,
+    _bare: bool = False,
 ) -> AsyncIterator[dict]:
     """Yield {"type": "token", "text": ...} then a final {"type": "usage", ...}.
 
@@ -393,7 +401,7 @@ async def stream(
         "temperature": temperature,
         "max_tokens": max_tokens,
         "stream": True,
-        **_no_think(model, config, extra),
+        **({} if _bare else _no_think(model, config, extra)),
         **(extra or {}),
         # OpenRouter only reports usage on a streamed response if asked.
         "stream_options": {"include_usage": True},
@@ -414,6 +422,8 @@ async def stream(
                         # The body is the reason, and is not read unless asked.
                         await resp.aread()
                     resp.raise_for_status()
+                    if _bare:
+                        local.remember_plain(model)
                     async for line in resp.aiter_lines():
                         if not line.startswith("data: "):
                             continue
@@ -461,17 +471,18 @@ async def stream(
                     async for event in stream(messages, model, config, max_tokens=max_tokens,
                                               temperature=temperature, client=client,
                                               response_format=response_format, extra=extra,
-                                              _placed=True):
+                                              _placed=True, _bare=_bare):
                         yield event
                     return
                 if not emitted and local.is_server_model(model) \
                         and local.refused_extras(model, payload, status):
-                    # A strict server rejected the no-think fields; it is
-                    # remembered, so starting over sends without them.
+                    # Perhaps a strict server rejecting the no-think
+                    # fields; start over without them.
                     async for event in stream(messages, model, config, max_tokens=max_tokens,
                                               temperature=temperature, client=client,
                                               response_format=response_format,
-                                              extra=_plain(extra)):
+                                              extra=_plain(extra),
+                                              _placed=_placed, _bare=True):
                         yield event
                     return
                 raise

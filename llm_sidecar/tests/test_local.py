@@ -5,6 +5,7 @@ lists ids only, or like one that is not running."""
 from __future__ import annotations
 
 import json
+import os
 
 import httpx
 import pytest
@@ -266,6 +267,24 @@ def test_a_strict_server_is_retried_without_the_extras_and_remembered(fake, cfg)
     assert len(fake.posts) == 2 and "enable_thinking" not in fake.posts[1][1]
     client.complete([{"role": "user", "content": "again"}], "local/plain/mystery", cfg)
     assert len(fake.posts) == 3                    # no second refusal to learn from
+
+
+def test_a_400_about_something_else_does_not_turn_thinking_back_on(cfg, monkeypatch):
+    """A prompt that is too long is a 400 too. It is retried once without the
+    extras, fails again, and the next call must still send them."""
+    from llm_sidecar import client
+    monkeypatch.setattr(local, "_plain", set())
+    seen = []
+
+    def post(url, **k):
+        seen.append(dict(k["json"]))
+        return httpx.Response(400, json={"detail": "prompt too long"},
+                              request=httpx.Request("POST", url))
+    monkeypatch.setattr(httpx, "post", post)
+    for _ in range(2):
+        with pytest.raises(httpx.HTTPStatusError):
+            client.complete([{"role": "user", "content": "hi"}], "local/omlx/qwen4-35b", cfg)
+    assert [("enable_thinking" in p) for p in seen] == [True, False, True, False]
 
 
 def test_an_error_that_is_not_about_the_extras_is_not_retried(fake, cfg, monkeypatch):
