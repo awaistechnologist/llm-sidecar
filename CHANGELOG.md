@@ -15,17 +15,44 @@ Fixed or Changed.
 
 ## [Unreleased]
 
+## [0.16.0] — 2026-12-20
+
+### Action required
+- You send `free`, `cheap` or `best`, in `model` or `budget`, and expect the
+  answer to stay on the machine: ask for `local` instead.
+- You send `free` with a cloud key and rely on a local model when no free one
+  works: add `"fallback": true`.
+- You use `llm-sidecar phone`: run it again and change the address in the phone
+  app (port 14001).
+
 ### Changed
+- **Naming `free`, `cheap` or `best` now passes over a local pin** and chooses
+  from OpenRouter. Before, a pinned model answered whatever budget was named.
+  A request that names no budget behaves as before. To stay local, ask for
+  `local`.
+- `free` no longer falls back to a local model when there is a cloud key, unless
+  the request sends `fallback`.
+- A call that fails because a model has no room or is rate limited now answers
+  503 with `Retry-After`.
 - **`llm-sidecar phone` now serves on port 14001** (10000 + the local port)
   instead of 8443. Run it again, then change the address in the phone app.
 
 ### Fixed
+- **`local_only` in the request body was ignored by streamed chat requests**
+  (0.15.0). With `auto` or a tier, the request could go to a cloud model. The
+  `X-Sidecar-Local-Only` header was not affected.
 - **`phone` no longer takes a tailnet port from another app**, and `phone off`
   no longer removes one.
 - A busy local port is reported by name, and overgrown service logs are trimmed
   when the daemon starts.
 
 ### Added
+- `local`, `local-alt` and `local-code` model names, and `fallback`.
+- `X-Sidecar-Error` header and `error.code` on streams.
+- `model` and `local_only` on answer, verify and the `/ops` text jobs.
+- `tier` on chat requests, `exclude_domains` on search, `local` in the
+  embeddings receipt, `vision` in `/v1/models`, `local_alt_model` setting.
+- In the library: `Sidecar(caller=...)`, `stream(local_only=True)`.
 - `Makefile`, `uv.lock` and `scripts/omlx-service.sh`.
 
 ## [0.15.0] — 2026-12-19

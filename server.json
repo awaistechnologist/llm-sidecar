@@ -7,12 +7,12 @@
     "url": "https://github.com/awaistechnologist/llm-sidecar",
     "source": "github"
   },
-  "version": "0.15.0",
+  "version": "0.16.0",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "llm-sidecar",
-      "version": "0.15.0",
+      "version": "0.16.0",
       "transport": {
         "type": "stdio"
       }

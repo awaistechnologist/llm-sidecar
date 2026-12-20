@@ -276,7 +276,7 @@
         <p class="hint">
           Normally a tier picks its own model each time, testing candidates until one
           answers. Clicking a slot below <strong>locks</strong> that tier to one model
-          instead: no searching, no budget, no swapping if it breaks. Click the same
+          instead: no searching, no swapping if it breaks. Click the same
           slot again to unlock it.
         </p>
         <div class="scroll"><table>
@@ -289,7 +289,8 @@
         <p class="muted" style="margin:10px 0 0">
           Sized for an 8k context, with 3&nbsp;GiB left for the rest of the machine.
           A lock is the same as choosing that model under <em>Default models</em> above:
-          it is saved, and a locked tier ignores the budget.
+          it is saved. A request that names a budget (free, cheap, best) passes
+          over a local lock.
         </p>
       </section>
 
@@ -338,7 +339,8 @@
 
         <span class="muted" style="font-size:12px">Budget</span>
         <select id="chat-budget" title="What it's allowed to cost">
-          <option value="free" selected>free</option>
+          <option value="" selected>default</option>
+          <option value="free">free</option>
           <option value="cheap">cheap</option>
           <option value="best">best</option>
         </select>

@@ -31,7 +31,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from starlette.concurrency import run_in_threadpool
 
-from . import Sidecar, __version__, caller, client, local, private
+from . import Sidecar, __version__, caller, choices, claude_api, claude_cli, client, local, private
 from .config import Config
 from .types import NoWorkingModel, SidecarError
 
@@ -57,7 +57,14 @@ class TierRequest(BaseModel):
     model: str = ""
 
 
-class SummariseRequest(BaseModel):
+class Routed(BaseModel):
+    """A request that lets the app say where the work runs, with the same
+    words as chat's `model`: local, free, an exact id and so on."""
+    model: str = ""
+    local_only: bool = False
+
+
+class SummariseRequest(Routed):
     text: str
     style: str = "brief"
     focus: str = ""
@@ -106,7 +113,7 @@ class RankRequest(BaseModel):
     local_only: bool = False
 
 
-class AskRequest(BaseModel):
+class AskRequest(Routed):
     question: str
     # Override the search query when the question itself searches badly.
     query: str = ""
@@ -117,18 +124,18 @@ class AskRequest(BaseModel):
     via: str = "local"
 
 
-class ClassifyRequest(BaseModel):
+class ClassifyRequest(Routed):
     items: list[str]
     labels: list[str]
     multi: bool = False
 
 
-class ExtractRequest(BaseModel):
+class ExtractRequest(Routed):
     text: str
     fields: dict[str, str]
 
 
-class TextRequest(BaseModel):
+class TextRequest(Routed):
     text: str
 
 
@@ -136,6 +143,7 @@ class SearchRequest(BaseModel):
     query: str
     max_results: int = 5
     news: bool = False
+    exclude_domains: list[str] = []
 
 
 class ReadRequest(BaseModel):
@@ -143,9 +151,8 @@ class ReadRequest(BaseModel):
     max_chars: int = 20000
 
 
-class VerifyRequest(BaseModel):
+class VerifyRequest(Routed):
     claims: list[str]
-    model: str = ""
 
 
 class ImageRequestBody(BaseModel):
@@ -198,6 +205,11 @@ class ChatRequest(BaseModel):
     # there was no way to ask for "powerful" and "best" together; a separate
     # field is clearer than inventing a compound alias.
     budget: str = ""
+    # fast | balanced | powerful, beside a budget.
+    tier: str = ""
+    # Allow another model if the one asked for cannot answer: local-alt for
+    # local, local for local-code and free. Never for an exact model name.
+    fallback: bool = False
     # Refuse anything that would leave this machine (private.py).
     local_only: bool = False
     # Passed straight through to the provider, which enforces it at decode
@@ -221,6 +233,42 @@ class ChatRequest(BaseModel):
 
     def extras(self) -> dict:
         return client.request_extras(self.model_extra)
+
+
+# Why a call failed, for a program to read: sent as this header, and in a
+# streamed reply as `error.code`. Image routes send their exception's name.
+ERROR_HEADER = "X-Sidecar-Error"
+BUSY_RETRY_S = 30
+
+
+def error_code(e: Exception) -> str | None:
+    """busy | usage_limit | login | local_only, or None for anything else."""
+    if isinstance(e, claude_cli.ClaudeCliLimitError | claude_api.ClaudeApiBudgetError):
+        return "usage_limit"
+    if isinstance(e, claude_cli.ClaudeCliAuthError | claude_api.ClaudeApiAuthError):
+        return "login"
+    if isinstance(e, private.LocalOnlyError):
+        return "local_only"
+    status = getattr(e, "status", None) or getattr(
+        getattr(e, "response", None), "status_code", None)
+    # 507 is a local server with no room for the model.
+    if isinstance(e, NoWorkingModel) or status in (429, 503, 507):
+        return "busy"
+    return None
+
+
+def failure(e: Exception) -> HTTPException:
+    """The response for a failed call. `busy` is worth retrying; the rest
+    are not."""
+    code = error_code(e)
+    headers = {ERROR_HEADER: code} if code else {}
+    if code == "busy":
+        status = 503
+        headers["Retry-After"] = str(BUSY_RETRY_S)
+    else:
+        status = 400 if isinstance(e, SidecarError) else 502
+    detail = str(e) if isinstance(e, SidecarError | NoWorkingModel) else f"Upstream call failed: {e}"
+    return HTTPException(status_code=status, detail=detail, headers=headers or None)
 
 
 def create_app(config: Config | None = None) -> FastAPI:
@@ -305,6 +353,8 @@ def create_app(config: Config | None = None) -> FastAPI:
         to ask for "gpt-4o" gets a working free model instead, and never finds
         out."""
         n = (name or "").strip()
+        if n in choices.ALIASES:
+            return {"model": n}
         if n in TIER_ALIASES:
             return {"tier": n}
         if n in BUDGET_ALIASES:
@@ -350,13 +400,10 @@ def create_app(config: Config | None = None) -> FastAPI:
         contract is identical no matter which capability misbehaves."""
         try:
             return fn(*args, **kwargs)
-        except SidecarError as e:
-            raise HTTPException(status_code=400, detail=str(e)) from e
-        except NoWorkingModel as e:
-            raise HTTPException(status_code=503, detail=str(e)) from e
         except Exception as e:
-            logger.exception("operation failed")
-            raise HTTPException(status_code=502, detail=str(e)) from e
+            if not isinstance(e, SidecarError | NoWorkingModel):
+                logger.exception("operation failed")
+            raise failure(e) from e
 
     # The phone app: /app/, its manifest and worker, and the image gallery.
     phone_mod.install_routes(app, cfg, sidecar, require_token, _op)
@@ -379,6 +426,7 @@ def create_app(config: Config | None = None) -> FastAPI:
             "usage": {"prompt_tokens": 0, "total_tokens": 0},
             "x_sidecar": {"dimensions": result.dimensions,
                           "dedicated_model": result.dedicated,
+                          "local": local.is_local(result.model),
                           "local_only": private.active()},
         }
 
@@ -393,31 +441,51 @@ def create_app(config: Config | None = None) -> FastAPI:
         return {"results": _op(sidecar.rank, req.query, req.candidates,
                                model=req.model or None, top_k=req.top_k)}
 
+    def routed(req: Routed) -> str | None:
+        """The model a request's `model` names, or None to leave the choice
+        to the operation. Applies `local_only` on the way."""
+        if req.local_only:
+            private.require()
+        name = req.model.strip()
+        # A local name picks the model. It does not forbid the web search
+        # that answer and verify are for; `local_only` does.
+        if name in choices.ALIASES:
+            return _op(choices.resolve, name, cfg)
+        if name in TIER_ALIASES:
+            return _op(sidecar.model_for, name)
+        if name in BUDGET_ALIASES:
+            return _op(sidecar.model_for, None, name)
+        if "/" not in name:
+            return None
+        _op(private.check_model, name, cfg)
+        return name
+
     @app.post("/v1/answer")
     def op_answer(req: AskRequest, _: None = Depends(require_token)) -> dict:
         """Answer a question from live sources.
 
         Sits under /v1 alongside verify rather than in /ops: it is a headline
         capability, not a utility."""
-        a = _op(sidecar.answer, req.question, query=req.query or None,
+        a = _op(sidecar.answer, req.question, query=req.query or None, model=routed(req),
                 max_sources=req.max_sources, read_pages=req.read_pages, via=req.via)
         return a.__dict__
 
     @app.post("/ops/classify")
     def op_classify(req: ClassifyRequest, _: None = Depends(require_token)) -> dict:
-        return {"results": _op(sidecar.classify, req.items, req.labels, multi=req.multi)}
+        return {"results": _op(sidecar.classify, req.items, req.labels, multi=req.multi,
+                               model=routed(req))}
 
     @app.post("/ops/extract")
     def op_extract(req: ExtractRequest, _: None = Depends(require_token)) -> dict:
-        return {"fields": _op(sidecar.extract, req.text, req.fields)}
+        return {"fields": _op(sidecar.extract, req.text, req.fields, model=routed(req))}
 
     @app.post("/ops/extract-claims")
     def op_extract_claims(req: TextRequest, _: None = Depends(require_token)) -> dict:
-        return {"claims": _op(sidecar.extract_claims, req.text)}
+        return {"claims": _op(sidecar.extract_claims, req.text, model=routed(req))}
 
     @app.post("/ops/fact-check")
     def op_fact_check(req: TextRequest, _: None = Depends(require_token)) -> dict:
-        verdicts = _op(sidecar.fact_check, req.text)
+        verdicts = _op(sidecar.fact_check, req.text, model=routed(req))
         return {
             "checked": len(verdicts),
             "contradicted": sum(1 for v in verdicts if v.verdict == "contradicted"),
@@ -426,7 +494,8 @@ def create_app(config: Config | None = None) -> FastAPI:
 
     @app.post("/ops/search")
     def op_search(req: SearchRequest, _: None = Depends(require_token)) -> dict:
-        results = _op(sidecar.search, req.query, max_results=req.max_results, news=req.news)
+        results = _op(sidecar.search, req.query, max_results=req.max_results, news=req.news,
+                      exclude_domains=req.exclude_domains)
         return {"results": [r.__dict__ for r in results]}
 
     @app.post("/ops/read-url")
@@ -439,7 +508,7 @@ def create_app(config: Config | None = None) -> FastAPI:
         return {"days": ledger.daily(days)}
 
     @app.get("/resolve-preview")
-    def resolve_preview(tier: str = "balanced", budget: str = "free",
+    def resolve_preview(tier: str = "balanced", budget: str = "",
                         _: None = Depends(require_token)) -> dict:
         """What this tier+budget would use, and why — without probing anything.
 
@@ -451,6 +520,10 @@ def create_app(config: Config | None = None) -> FastAPI:
         from . import picker
 
         pinned = cfg.tier_model(tier)
+        # A budget named in the request passes over a local pin (model_for).
+        if budget and cfg.has_cloud and local.is_local(pinned or ""):
+            pinned = None
+        budget = budget or cfg.default_budget
         cached = sidecar.resolved.get(f"{tier}:{budget}")
 
         try:
@@ -477,7 +550,7 @@ def create_app(config: Config | None = None) -> FastAPI:
             "cloud_configured": cfg.has_cloud,
             "would_try": candidates[:6],
             "note": (
-"Locked to this model, so the budget is ignored." if pinned else
+"Locked: the budget is ignored unless a request names one." if pinned else
                 "No API key, so free means local models only." if budget == "free" and not cfg.has_cloud
                 else "Needs an API key; nothing is eligible without one."
                 if budget in ("cheap", "best") and not cfg.has_cloud else ""
@@ -620,12 +693,9 @@ def create_app(config: Config | None = None) -> FastAPI:
 
     @app.post("/ops/summarise")
     def summarise(req: SummariseRequest, _: None = Depends(require_token)) -> dict:
-        try:
-            return {"summary": sidecar.summarise(req.text, style=req.style, focus=req.focus)}
-        except SidecarError as e:
-            raise HTTPException(status_code=400, detail=str(e)) from e
-        except Exception as e:
-            raise HTTPException(status_code=502, detail=str(e)) from e
+        model = routed(req)
+        return {"summary": _op(sidecar.summarise, req.text, style=req.style,
+                               focus=req.focus, model=model)}
 
     @app.get("/searxng/status")
     def searxng_status(_: None = Depends(require_token)) -> dict:
@@ -817,12 +887,13 @@ def create_app(config: Config | None = None) -> FastAPI:
         it's the capability the daemon exists to share, so it gets an endpoint
         alongside the compatibility surface."""
         try:
-            verdicts = sidecar.verify(req.claims, model=req.model or None)
-        except SidecarError as e:
-            raise HTTPException(status_code=400, detail=str(e)) from e
+            verdicts = sidecar.verify(req.claims, model=routed(req))
+        except HTTPException:
+            raise
         except Exception as e:
-            logger.exception("verify failed")
-            raise HTTPException(status_code=502, detail=str(e)) from e
+            if not isinstance(e, SidecarError):
+                logger.exception("verify failed")
+            raise failure(e) from e
         return {"results": [v.__dict__ for v in verdicts]}
 
     @app.get("/v1/models")
@@ -834,6 +905,15 @@ def create_app(config: Config | None = None) -> FastAPI:
             {"id": a, "object": "model", "owned_by": "llm-sidecar", "created": 0}
             for a in ("auto",) + TIER_ALIASES + BUDGET_ALIASES
         ]
+        local_names = []
+        for alias in choices.ALIASES:
+            try:
+                model = choices.resolve(alias, cfg)
+            except SidecarError:
+                continue        # not offered when there is nothing behind it
+            local_names.append({"id": alias, "object": "model", "owned_by": "llm-sidecar",
+                                "created": 0, "resolves_to": model})
+        data += local_names
         for m in sidecar.models():
             if local.is_server_model(m.id):
                 owner = local.split(m.id)[0]
@@ -853,6 +933,7 @@ def create_app(config: Config | None = None) -> FastAPI:
                 "context_length": m.context_length,
                 # Lets a client group these without knowing server names.
                 **({"local_server": True} if local.is_server_model(m.id) else {}),
+                **({"vision": True} if m.vision else {}),
             })
         return {"object": "list", "data": data}
 
@@ -864,13 +945,21 @@ def create_app(config: Config | None = None) -> FastAPI:
         if req.local_only:
             private.require()
         target = resolve_target(req.model)
-        if private.active() and "model" in target:
+        if target.get("model") in choices.ALIASES:
+            private.require()
+            # Missing is a status, not half a stream.
+            _op(choices.resolve, target["model"], cfg)
+        elif private.active() and "model" in target:
             # Refused here so a stream fails with a status, not half-way in.
             _op(private.check_model, target["model"], cfg)
         if req.budget and "model" not in target:
             if req.budget not in BUDGET_ALIASES:
                 raise HTTPException(status_code=400, detail=f"Unknown budget {req.budget!r}.")
             target["budget"] = req.budget
+        if req.tier and "model" not in target:
+            if req.tier not in TIER_ALIASES:
+                raise HTTPException(status_code=400, detail=f"Unknown tier {req.tier!r}.")
+            target["tier"] = req.tier
         if any(not isinstance(m.get("role"), str) for m in req.messages):
             raise HTTPException(status_code=400, detail="Every message needs a `role`.")
         msgs = req.messages
@@ -880,7 +969,7 @@ def create_app(config: Config | None = None) -> FastAPI:
 
         if req.stream:
             return StreamingResponse(
-                _stream_body(sidecar, rid, created, msgs, target, req),
+                _stream_body(sidecar, rid, created, msgs, target, req, private.active()),
                 media_type="text/event-stream",
                 headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
             )
@@ -893,15 +982,13 @@ def create_app(config: Config | None = None) -> FastAPI:
                 operation="daemon",
                 response_format=req.response_format,
                 extra=extras,
+                fallback=req.fallback,
                 **target,
             )
-        except NoWorkingModel as e:
-            raise HTTPException(status_code=503, detail=str(e)) from e
-        except SidecarError as e:
-            raise HTTPException(status_code=400, detail=str(e)) from e
         except Exception as e:
-            logger.exception("completion failed")
-            raise HTTPException(status_code=502, detail=f"Upstream call failed: {e}") from e
+            if not isinstance(e, SidecarError | NoWorkingModel):
+                logger.exception("completion failed")
+            raise failure(e) from e
 
         return {
             "id": rid,
@@ -942,48 +1029,81 @@ def create_app(config: Config | None = None) -> FastAPI:
     return app
 
 
-async def _stream_body(sidecar, rid, created, msgs, target, req):
-    """SSE chunks in the standard streaming shape, terminated by [DONE]."""
-    def chunk(delta: dict, model: str, finish: str | None = None) -> str:
+async def _stream_body(sidecar, rid, created, msgs, target, req, keep_local):
+    """SSE chunks in the standard streaming shape, terminated by [DONE].
+
+    `keep_local` is passed in because this runs after the endpoint has
+    returned, outside its context: a rule set there is not set here."""
+    if keep_local:
+        private.require()
+    def chunk(delta: dict, model: str, finish: str | None = None,
+              error: dict | None = None) -> str:
         payload = {
             "id": rid,
             "object": "chat.completion.chunk",
             "created": created,
             "model": model,
             "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
+            **({"error": error} if error else {}),
         }
         return f"data: {json.dumps(payload)}\n\n"
 
     model = "unknown"
     try:
         extras = req.extras()
-        model = target.get("model") or sidecar.model_for(
-            target.get("tier"), target.get("budget"), tools=bool(extras.get("tools")))
-        yield chunk({"role": "assistant", "content": ""}, model)
+        name = target.get("model")
+        tools = bool(extras.get("tools"))
+        if name in choices.ALIASES:
+            other = choices.fallback_for(name) if req.fallback else None
+            attempts = [n for n in (name, other) if n]
+        else:
+            attempts = [name]
 
-        usage = None
-        finish = "stop"
-        async for ev in sidecar.stream(
-            messages=msgs,
-            max_tokens=req.limit(),
-            temperature=req.temperature,
-            model=model,
-            operation="daemon-stream",
-            response_format=req.response_format,
-            extra=extras,
-        ):
-            if ev["type"] == "token":
-                yield chunk({"content": ev["text"]}, model)
-            elif ev["type"] == "reasoning":
-                yield chunk({"reasoning_content": ev["text"]}, model)
-            elif ev["type"] == "tool_calls":
-                # The provider's fragments as they came: id and name once,
-                # then the arguments in pieces, each tagged with its index.
-                yield chunk({"tool_calls": ev["delta"]}, model)
-            elif ev["type"] == "finish":
-                finish = ev["reason"]
-            elif ev["type"] == "usage":
-                usage = ev["usage"]
+        for i, attempt in enumerate(attempts):
+            answered = False
+            try:
+                if attempt in choices.ALIASES:
+                    model = choices.resolve(attempt, sidecar.config)
+                else:
+                    model = attempt or sidecar.model_for(
+                        target.get("tier"), target.get("budget"), tools=tools,
+                        fallback=req.fallback)
+                if not i:
+                    yield chunk({"role": "assistant", "content": ""}, model)
+                usage = None
+                finish = "stop"
+                async for ev in sidecar.stream(
+                    messages=msgs,
+                    max_tokens=req.limit(),
+                    temperature=req.temperature,
+                    model=model,
+                    operation="daemon-stream",
+                    response_format=req.response_format,
+                    extra=extras,
+                ):
+                    if ev["type"] == "token":
+                        answered = True
+                        yield chunk({"content": ev["text"]}, model)
+                    elif ev["type"] == "reasoning":
+                        answered = True
+                        yield chunk({"reasoning_content": ev["text"]}, model)
+                    elif ev["type"] == "tool_calls":
+                        # The provider's fragments as they came: id and name once,
+                        # then the arguments in pieces, each tagged with its index.
+                        answered = True
+                        yield chunk({"tool_calls": ev["delta"]}, model)
+                    elif ev["type"] == "finish":
+                        finish = ev["reason"]
+                    elif ev["type"] == "usage":
+                        usage = ev["usage"]
+                break
+            except private.LocalOnlyError:
+                raise
+            except Exception:
+                # Once part of an answer is out, another model cannot take over.
+                if answered or i == len(attempts) - 1:
+                    raise
+                logger.warning(f"{attempt} failed; falling back", exc_info=True)
 
         yield chunk({}, model, finish=finish)
 
@@ -1014,7 +1134,10 @@ async def _stream_body(sidecar, rid, created, msgs, target, req):
         # The status line is long gone by now, so an error can only be
         # delivered in-band. Emit it as a final chunk rather than truncating
         # silently, which would look like a successful empty answer.
-        yield chunk({"content": f"\n\n[llm-sidecar error: {e}]"}, model, finish="stop")
+        # The text is for people and for apps that already look for it;
+        # `error` is for programs.
+        yield chunk({"content": f"\n\n[llm-sidecar error: {e}]"}, model, finish="stop",
+                    error={"code": error_code(e) or "failed", "message": str(e)})
     yield "data: [DONE]\n\n"
 
 

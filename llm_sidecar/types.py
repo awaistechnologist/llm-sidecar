@@ -64,6 +64,8 @@ class ModelInfo:
     # Whether it accepts tool definitions. The catalogue says for cloud
     # models; a local one is assumed to until a benchmark shows otherwise.
     tools: bool = True
+    # Reads images. Only known for models on local servers that say so.
+    vision: bool = False
 
     @property
     def is_free(self) -> bool:

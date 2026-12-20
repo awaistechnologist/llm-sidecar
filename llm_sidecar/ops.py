@@ -68,7 +68,8 @@ STYLES = {
 }
 
 
-def summarise(sidecar, text: str, style: str = "brief", focus: str = "") -> str:
+def summarise(sidecar, text: str, style: str = "brief", focus: str = "",
+              model: str | None = None) -> str:
     """Condense text. `focus` narrows what's worth keeping."""
     _guard(text)
     if style not in STYLES:
@@ -85,6 +86,7 @@ def summarise(sidecar, text: str, style: str = "brief", focus: str = "") -> str:
     return sidecar.complete(
         f"Summarise the following:\n\n{text}",
         system=system,
+        model=model,
         tier="fast",
         temperature=0.0,
         max_tokens=2000,
@@ -94,7 +96,8 @@ def summarise(sidecar, text: str, style: str = "brief", focus: str = "") -> str:
 
 # ── classify ──────────────────────────────────────────────────────────────────
 
-def classify(sidecar, items: list[str], labels: list[str], multi: bool = False) -> list[dict]:
+def classify(sidecar, items: list[str], labels: list[str], multi: bool = False,
+             model: str | None = None) -> list[dict]:
     """Sort items into your labels.
 
     The invented-category problem is the whole difficulty here, so anything
@@ -122,7 +125,7 @@ def classify(sidecar, items: list[str], labels: list[str], multi: bool = False) 
     )
 
     raw = sidecar.complete(
-        prompt, system=system, tier="fast", temperature=0.0,
+        prompt, system=system, model=model, tier="fast", temperature=0.0,
         max_tokens=200 + 60 * len(items), operation="classify",
     ).text
 
@@ -148,7 +151,7 @@ def classify(sidecar, items: list[str], labels: list[str], multi: bool = False) 
 
 # ── extract ───────────────────────────────────────────────────────────────────
 
-def extract(sidecar, text: str, fields: dict[str, str]) -> dict:
+def extract(sidecar, text: str, fields: dict[str, str], model: str | None = None) -> dict:
     """Pull named fields out of unstructured text.
 
     `fields` maps a field name to a description of what it is. Anything not
@@ -171,7 +174,7 @@ def extract(sidecar, text: str, fields: dict[str, str]) -> dict:
     )
 
     raw = sidecar.complete(
-        prompt, system=system, tier="fast", temperature=0.0,
+        prompt, system=system, model=model, tier="fast", temperature=0.0,
         max_tokens=1500, operation="extract",
     ).text
     parsed = parse_json_response(raw)

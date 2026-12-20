@@ -25,6 +25,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import AsyncIterator, Iterable
+from urllib.parse import urlparse
 
 from . import (
     answer as answer_mod,
@@ -42,6 +43,7 @@ from . import (
     private,
     verify as verify_mod,
 )
+from . import choices
 from .config import Config
 from .private import LocalOnlyError, local_only
 from .types import (
@@ -59,7 +61,7 @@ from .types import (
 
 logger = logging.getLogger("llm_sidecar")
 
-__version__ = "0.15.0"
+__version__ = "0.16.0"
 
 __all__ = [
     "Sidecar",
@@ -99,8 +101,10 @@ class Sidecar:
     """The facade. Holds config and a resolved-model cache; everything else
     lives in the modules and stays independently importable."""
 
-    def __init__(self, config: Config | None = None, **overrides):
+    def __init__(self, config: Config | None = None, caller: str = "", **overrides):
         self.config = config or config_mod.load(**overrides)
+        # Your app's name, recorded against its calls in the usage log.
+        self.caller = caller
         # Resolved "tier:budget" -> (model id, when it was verified).
         #
         # Budget is part of the key on purpose: a request for the `best`
@@ -128,26 +132,37 @@ class Sidecar:
             return {k: v[0] for k, v in self._resolved.items()}
 
     def model_for(self, tier: str | None = None, budget: str | None = None,
-                  tools: bool = False) -> str:
+                  tools: bool = False, fallback: bool = False) -> str:
         """The model id this tier resolves to — a pin if configured, else a
         freshly verified pick. `tools` asks for one that accepts tool
-        definitions, which is resolved and remembered separately."""
+        definitions, which is resolved and remembered separately.
+
+        Naming a `budget` asks for that budget: a local pin does not override
+        it, and `free` means a free cloud model when there is a cloud key.
+        `fallback` lets `free` use a local model if no free one works."""
+        asked = bool(budget)
         tier = tier or self.config.default_tier
         budget = budget or self.config.default_budget
         pinned = self.config.tier_model(tier)
         here = private.active()
-        if pinned and not (here and private.why_not(pinned, self.config)):
+        skip_pin = asked and not here and self.config.has_cloud and local.is_local(pinned or "")
+        if pinned and not skip_pin and not (here and private.why_not(pinned, self.config)):
             return pinned
         if here:
             budget = "free"     # the only budget that has local models in it
 
-        key = f"{tier}:{budget}" + (":tools" if tools else "") + (":local" if here else "")
+        cloud_only = (asked and not here and not fallback and budget == "free"
+                      and self.config.has_cloud)
+        key = (f"{tier}:{budget}" + (":tools" if tools else "") + (":local" if here else "")
+               + (":cloud" if cloud_only else ""))
         with self._lock:
             hit = self._resolved.get(key)
             if hit and (time.time() - hit[1]) < self.config.resolution_ttl_seconds:
                 return hit[0]
             excluded = set(self._failed)
 
+        if cloud_only:
+            excluded |= set(choices.installed(self.config))
         chosen = picker.pick(self.config, budget, exclude=excluded, tier=tier,
                              tools=tools).model_id
 
@@ -201,6 +216,7 @@ class Sidecar:
         tool_choice: str | dict | None = None,
         extra: dict | None = None,
         local_only: bool = False,
+        fallback: bool = False,
     ) -> Completion:
         """A completion. Pass `messages` for a real conversation, or
         `prompt`/`system` for the one-shot case. Give a `model` to pin one, or
@@ -231,12 +247,27 @@ class Sidecar:
             kwargs = dict(messages=msgs, tier=tier, budget=budget, model=model,
                           max_tokens=max_tokens, temperature=temperature, operation=operation,
                           web=web, web_results=web_results, response_format=response_format,
-                          tools=tools, tool_choice=tool_choice, extra=extra)
+                          tools=tools, tool_choice=tool_choice, extra=extra, fallback=fallback)
             with private.local_only():
                 return self.complete(**kwargs)
+        if model in choices.ALIASES:
+            kwargs = dict(messages=msgs, max_tokens=max_tokens, temperature=temperature,
+                          operation=operation, web=web, web_results=web_results,
+                          response_format=response_format, tools=tools,
+                          tool_choice=tool_choice, extra=extra)
+            with private.local_only():
+                try:
+                    return self.complete(model=choices.resolve(model, self.config), **kwargs)
+                except LocalOnlyError:
+                    raise
+                except Exception:
+                    other = choices.fallback_for(model) if fallback else None
+                    if not other:
+                        raise
+                    return self.complete(model=choices.resolve(other, self.config), **kwargs)
         if web:
             private.forbid("web retrieval")
-        chosen = model or self.model_for(tier, budget, tools=wants_tools)
+        chosen = model or self.model_for(tier, budget, tools=wants_tools, fallback=fallback)
         # Before the cache: a cached cloud answer is still a cloud model's.
         private.check_model(chosen, self.config)
         # Web-retrieving calls are never cached: the whole reason to pay for
@@ -275,8 +306,8 @@ class Sidecar:
             if model:  # explicitly pinned — the caller meant that model
                 raise
             self._rotate(chosen)
-            fallback = self.model_for(tier, budget, tools=wants_tools)
-            done = client.complete(msgs, fallback, self.config, max_tokens=max_tokens,
+            other = self.model_for(tier, budget, tools=wants_tools, fallback=fallback)
+            done = client.complete(msgs, other, self.config, max_tokens=max_tokens,
                                    temperature=temperature, web=web, web_results=web_results,
                                    response_format=response_format, extra=extra)
 
@@ -306,6 +337,7 @@ class Sidecar:
         tools: list[dict] | None = None,
         tool_choice: str | dict | None = None,
         extra: dict | None = None,
+        local_only: bool = False,
     ) -> AsyncIterator[dict]:
         """Token stream. Yields {"type": "token"|"usage", ...}, and for a
         model that thinks or calls tools, "reasoning", "tool_calls" and
@@ -322,7 +354,14 @@ class Sidecar:
         msgs = client.build_messages(prompt, system, messages)
         extra = client.request_extras({"tools": tools, "tool_choice": tool_choice,
                                        **(extra or {})})
-        chosen = model or self.model_for(tier, budget, tools=bool(extra.get("tools")))
+        # Checked here, in a block that closes before the first yield: a rule
+        # left set across a yield would leak into the caller's own context.
+        with private.local_only(local_only or model in choices.ALIASES):
+            if model in choices.ALIASES:
+                model = choices.resolve(model, self.config)
+            chosen = model or self.model_for(tier, budget, tools=bool(extra.get("tools")))
+            private.check_model(chosen, self.config)
+            private.check_messages(msgs)
 
         started = time.time()
         usage: Usage | None = None
@@ -433,14 +472,25 @@ class Sidecar:
             ledger.record(
                 done.model, done.usage.prompt_tokens, done.usage.completion_tokens,
                 done.usage.cost_usd, operation=operation, cached=done.cached,
-                latency_s=done.latency_s,
+                latency_s=done.latency_s, who=self.caller,
             )
 
     # ── tools ─────────────────────────────────────────────────────────────
 
-    def search(self, query: str, max_results: int = 5, news: bool = False) -> list[SearchResult]:
+    def search(self, query: str, max_results: int = 5, news: bool = False,
+               exclude_domains: Iterable[str] = ()) -> list[SearchResult]:
+        """`exclude_domains` drops those sites and their subdomains. Twice as
+        many results are asked for, but fewer than `max_results` can remain."""
         from . import search as search_mod
-        return search_mod.search(query, self.config, max_results=max_results, news=news)
+        out = [d.lower().strip().lstrip(".") for d in exclude_domains if d.strip()]
+        found = search_mod.search(query, self.config, news=news,
+                                  max_results=max_results * 2 if out else max_results)
+
+        def excluded(url: str) -> bool:
+            host = (urlparse(url).hostname or "").lower()
+            return any(host == d or host.endswith(f".{d}") for d in out)
+
+        return [r for r in found if not excluded(r.url)][:max_results]
 
     def read_url(self, url: str, max_chars: int = 20000) -> str:
         from . import search as search_mod
@@ -506,23 +556,25 @@ class Sidecar:
     def extract_claims(self, text: str, model: str | None = None) -> list[str]:
         return verify_mod.extract_claims(text, self, model=model)
 
-    def fact_check(self, text: str) -> list[ClaimVerdict]:
+    def fact_check(self, text: str, model: str | None = None) -> list[ClaimVerdict]:
         """Extract the claims from a document and verify each one."""
-        return self.verify(self.extract_claims(text))
+        return self.verify(self.extract_claims(text, model=model), model=model)
 
     # ── structured operations ─────────────────────────────────────────────
 
-    def summarise(self, text: str, style: str = "brief", focus: str = "") -> str:
-        return ops.summarise(self, text, style=style, focus=focus)
+    def summarise(self, text: str, style: str = "brief", focus: str = "",
+                  model: str | None = None) -> str:
+        return ops.summarise(self, text, style=style, focus=focus, model=model)
 
     # Same function, for anyone who spells it the other way.
     summarize = summarise
 
-    def classify(self, items: list[str], labels: list[str], multi: bool = False) -> list[dict]:
-        return ops.classify(self, items, labels, multi=multi)
+    def classify(self, items: list[str], labels: list[str], multi: bool = False,
+                 model: str | None = None) -> list[dict]:
+        return ops.classify(self, items, labels, multi=multi, model=model)
 
-    def extract(self, text: str, fields: dict[str, str]) -> dict:
-        return ops.extract(self, text, fields)
+    def extract(self, text: str, fields: dict[str, str], model: str | None = None) -> dict:
+        return ops.extract(self, text, fields, model=model)
 
     # ── introspection ─────────────────────────────────────────────────────
 

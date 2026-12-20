@@ -1858,19 +1858,19 @@ def test_preview_shows_cloud_first_with_a_key(api):
     assert not r["would_try"][0].startswith("ollama/")
 
 
-def test_preview_reports_a_pin_and_says_budget_is_moot(cfg):
-    """A pin beats the budget entirely, which is exactly the case that made
-    "fast + free says Ollama" look like a contradiction."""
+def test_preview_reports_a_local_pin_unless_a_budget_is_named(cfg):
+    """With no budget the pin answers; naming one passes over a local pin."""
     from fastapi.testclient import TestClient
 
     from llm_sidecar import daemon
 
     cfg.models = {"fast": "ollama/pinned"}
     c = TestClient(daemon.create_app(cfg), base_url="http://localhost")
-    r = c.get("/resolve-preview?tier=fast&budget=best").json()
+    assert c.get("/resolve-preview?tier=fast&budget=best").json()["state"] != "pinned"
+    r = c.get("/resolve-preview?tier=fast").json()
     assert r["state"] == "pinned"
     assert r["model"] == "ollama/pinned"
-    assert "budget is ignored" in r["note"].lower()   # and says so in plain words
+    assert "budget is ignored unless" in r["note"].lower()   # and says so in plain words
 
 
 def test_preview_flags_a_paid_budget_with_no_key(cfg):

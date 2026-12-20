@@ -344,6 +344,7 @@ def listing(srv: Server, timeout: float = 2.0) -> list[dict] | None:
         row["loaded"] = bool(m.get("loaded"))
         row["context_length"] = int(m.get("model_context_length") or row["context_length"] or 0)
         row["kind"] = _kind(m.get("model_type"), row["name"])
+        row["vision"] = str(m.get("model_type") or "").lower() == "vlm"
         if m.get("is_hidden"):
             row["kind"] = "other"
         key = _same_file(m.get("model_path"))
@@ -562,7 +563,8 @@ def models(config: Config, timeout: float = 1.5) -> list[ModelInfo]:
             if r["kind"] == "chat" and not catalogue.is_specialised(r["name"])]
     keep.sort(key=lambda r: r["size_bytes"], reverse=True)
     return [ModelInfo(id=r["id"], name=f"{r['name']} ({r['server']})",
-                      context_length=r["context_length"], size_bytes=r["size_bytes"])
+                      context_length=r["context_length"], size_bytes=r["size_bytes"],
+                      vision=r.get("vision", False))
             for r in keep]
 
 

@@ -301,9 +301,50 @@ llm-sidecar phone                                   # use it from your phone, ov
 
 ---
 
+## Which model to ask for
+
+Put one of these in `model`. The sidecar picks what stands behind it.
+
+| `model` | What you get | Leaves the machine | Costs |
+|---|---|---|---|
+| `local` | Your pinned local model, or else the largest installed | no | nothing |
+| `local-alt` | A different local model, for a second opinion | no | nothing |
+| `local-code` | The coding model (`code_model`) | no | nothing |
+| `free` | A free OpenRouter model | yes | nothing |
+| `cheap`, `best` | A paid OpenRouter model | yes | money |
+| `claude/haiku`, `sonnet`, `opus` | Claude | yes | your subscription |
+| any exact id | That model | depends | depends |
+| `auto`, or anything else | Your defaults: the pin, else the default budget | depends | depends |
+
+- **Default to `local`.** Use `cheap`, `best` or Claude only when the user chose it.
+  An app may recommend one if the user sees and confirms it.
+- **Name an exact model only** if the user chose it, you have measured it as
+  better for your job, or stored data depends on it (embeddings). Say which.
+- **Nothing is swapped behind your back.** A `local` name that cannot answer
+  fails. Send `"fallback": true` to allow `local-alt` for `local`, `local` for
+  `local-code`, and a local model for `free`. Exact names and `local-alt` are
+  never swapped. The reply's `model` says what answered.
+- **Without a cloud key**, `free` is a local model: there is nothing else.
+- `tier` (`fast`, `balanced`, `powerful`) can be sent beside a budget.
+- `local-alt` prefers another model family. Set `local_alt_model` to choose it.
+  Two large models may not fit in memory together, so group your calls by model.
+- `GET /v1/models` lists the three local names with `resolves_to`, and marks
+  models that read images with `vision` (local servers only).
+
+`/v1/answer`, `/v1/verify` and the `/ops` text jobs take the same `model`. On
+answer and verify a local name picks the model but the search still uses the
+internet; `local_only` forbids it. `/ops/search` takes `exclude_domains`.
+
+A failed call says why in the `X-Sidecar-Error` header, or in `error.code` on a
+stream: `busy` (retry after `Retry-After`), `usage_limit`, `login` or
+`local_only`. Send `X-Sidecar-Caller: <your app>` so `usage` can say who asked.
+
+In code: `Sidecar(caller="my-app").complete(..., model="local")`. `stream` takes
+`local_only=True` as `complete` does.
+
 ## How a model gets chosen
 
-Two questions, always. **Tier** = how capable. **Budget** = what it may cost.
+Behind the budgets and tiers there are two questions. **Tier** = how capable. **Budget** = what it may cost.
 They are independent.
 
 ### What each capability asks for
@@ -329,7 +370,8 @@ Four checks, first match wins.
   ① model="ollama/qwen2.5:32b" given?   ──yes──►  use it. never rotated.
      (or "claude/opus", or any exact id)
                     │ no
-  ② is this tier LOCKED to a model?     ──yes──►  use it. budget ignored.
+  ② is this tier LOCKED to a model?     ──yes──►  use it, unless the request
+                                                  names a budget and the lock is local.
                     │ no
   ③ resolved this tier+budget <15m ago? ──yes──►  reuse it.
                     │ no

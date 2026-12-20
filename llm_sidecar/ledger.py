@@ -47,6 +47,7 @@ def record(
     operation: str = "complete",
     cached: bool = False,
     latency_s: float = 0.0,
+    who: str = "",
 ) -> None:
     """Append one entry. Never raises — a failed write must not fail a call
     that already succeeded."""
@@ -62,7 +63,7 @@ def record(
             "cached": cached,
             "latency_s": round(latency_s, 3),
         }
-        if who := caller.current.get():
+        if who := caller.current.get() or who:
             entry["caller"] = who
         _rotate_if_large()
         with LEDGER_FILE.open("a", encoding="utf-8") as f:

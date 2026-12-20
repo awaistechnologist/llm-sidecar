@@ -116,3 +116,44 @@ def test_the_daemon_enforces_it(servers_answer, monkeypatch):
     assert r.status_code == 400 and "local_only" in r.json()["detail"]
     r = app.post("/v1/chat/completions", json={"model": "local/omlx/m", "messages": MSGS})
     assert r.json()["x_sidecar"]["local_only"] is False, "it must not carry over"
+
+
+@pytest.mark.parametrize("asked", ["auto", "balanced", "free", "local/omlx/m"])
+def test_a_streamed_request_keeps_the_rule_from_the_body_alone(asked, servers_answer,
+                                                              monkeypatch):
+    """The stream runs outside the endpoint's context, so the flag has to be
+    carried into it. A cloud pin is what `auto` would otherwise take."""
+    pytest.importorskip("fastapi")
+    import json
+
+    from fastapi.testclient import TestClient
+
+    from llm_sidecar import picker
+    from llm_sidecar.daemon import create_app
+    from llm_sidecar.types import Pick, Usage
+
+    sent = []
+
+    async def stream(messages, model, cfg, **kwargs):
+        private.check_model(model, cfg)
+        sent.append((model, private.active()))
+        yield {"type": "token", "text": "ok"}
+        yield {"type": "usage", "usage": Usage(prompt_tokens=1, completion_tokens=1)}
+
+    monkeypatch.setattr(client, "stream", stream)
+    monkeypatch.setattr(picker, "pick", lambda *a, **k: Pick(
+        "local/omlx/m" if private.active() else "openai/gpt-5", "free", True))
+    pins = {tier: "openai/gpt-5" for tier in ("fast", "balanced", "powerful")}
+    app = TestClient(create_app(config(models=pins)), base_url="http://localhost:4001")
+    body = {"model": asked, "stream": True, "messages": MSGS}
+
+    text = app.post("/v1/chat/completions", json={**body, "local_only": True}).text
+    frames = [json.loads(line[6:]) for line in text.splitlines()
+              if line.startswith("data: {")]
+    assert sent == [("local/omlx/m", True)], text
+    assert frames[-1]["x_sidecar"]["local_only"] is True
+
+    if asked == "auto":
+        sent.clear()
+        app.post("/v1/chat/completions", json=body)
+        assert sent == [("openai/gpt-5", False)], "and it must not carry over"

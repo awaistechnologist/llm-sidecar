@@ -78,6 +78,9 @@ class Config:
 
     # ── code (llm-sidecar code: Qwen Code on a local model) ───────────────
     code_model: str = "qwen3.6:35b"
+    # What `local-alt` means. Unset picks an installed model different from
+    # `local`; see choices.py.
+    local_alt_model: str = ""
     # Or a model on a local server: local/omlx/<model>. See code.py.
     # 64K is what coding agents need to hold a few files and the agent's own
     # instructions; Ollama's default for this model is 32K.

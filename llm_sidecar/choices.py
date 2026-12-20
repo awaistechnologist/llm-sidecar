@@ -1,0 +1,98 @@
+"""The model names an app can ask for without knowing what is installed.
+
+`local`, `local-alt` and `local-code` always mean a model on this machine.
+Asking for one is asking for `local_only` as well. None of them is ever
+swapped for another model unless the request says `fallback`.
+"""
+
+from __future__ import annotations
+
+import re
+
+from . import catalogue, local, picker, private
+from .config import Config
+from .types import SidecarError
+
+LOCAL = "local"
+LOCAL_ALT = "local-alt"
+LOCAL_CODE = "local-code"
+ALIASES = (LOCAL, LOCAL_ALT, LOCAL_CODE)
+
+
+def _here(model: str, config: Config) -> bool:
+    return private.why_not(model, config) is None
+
+
+def installed(config: Config) -> list[str]:
+    """Chat models on this machine, largest first."""
+    models = catalogue.ollama_models(config) + local.models(config)
+    return [m for m in picker._local_for_tier(models, "powerful") if _here(m, config)]
+
+
+def _general(config: Config) -> str | None:
+    """A local model pinned to a tier, or else the largest installed one."""
+    for tier in (config.default_tier, "balanced", "powerful", "fast"):
+        pinned = config.tier_model(tier)
+        if pinned and local.is_local(pinned) and _here(pinned, config):
+            return pinned
+    return next(iter(installed(config)), None)
+
+
+def _identity(model: str) -> tuple[str, str]:
+    """(family, weights) from an id, so that one model installed in two
+    runtimes is not offered as its own second opinion:
+    `ollama/qwen3.6:35b` and `.../Qwen3.6-35B-A3B-4bit` are the same."""
+    name = model.split("/")[-1].split("--")[-1].lower()
+    family = re.match(r"[a-z]*", name).group()
+    sized = re.match(r"(.*?)[-:_](\d+(?:\.\d+)?)b(?![a-z])", name)
+    return family, f"{sized.group(1)}-{sized.group(2)}" if sized else name
+
+
+def _runtime(model: str) -> str:
+    return model.rsplit("/", 1)[0] if local.is_server_model(model) else "ollama"
+
+
+def _alternative(config: Config, general: str) -> str | None:
+    """A different model from `general`, preferring another family, and among
+    those the same runtime, which can swap one for the other in memory."""
+    if config.local_alt_model:
+        chosen = config.local_alt_model
+        if not (local.is_local(chosen) and _here(chosen, config)):
+            raise SidecarError(f"local_alt_model {chosen} is not a model on this machine.")
+        if _identity(chosen)[1] == _identity(general)[1]:
+            raise SidecarError(f"local_alt_model {chosen} is the same model as local ({general}).")
+        return chosen
+    family, weights = _identity(general)
+    others = [m for m in installed(config) if _identity(m)[1] != weights]
+    others.sort(key=lambda m: (_identity(m)[0] == family, _runtime(m) != _runtime(general)))
+    return next(iter(others), None)
+
+
+def _code(config: Config) -> str | None:
+    """`code_model`, which may be written as a bare Ollama tag."""
+    name = config.code_model
+    model = name if local.is_local(name) else f"ollama/{name}"
+    return model if model in installed(config) else None
+
+
+def resolve(alias: str, config: Config) -> str:
+    """The model a local name stands for. Raises SidecarError if there is none."""
+    if alias == LOCAL_CODE:
+        model = _code(config)
+        why = f"the coding model {config.code_model!r} is not installed on this machine"
+    else:
+        model = _general(config)
+        why = "no chat model is installed on this machine"
+        if alias == LOCAL_ALT and model:
+            model = _alternative(config, model)
+            why = "only one local chat model is installed, so there is no second one"
+    if not model:
+        raise SidecarError(f"{alias}: {why}.")
+    return model
+
+
+def fallback_for(alias: str) -> str | None:
+    """What to try when `alias` fails and the request allows a substitute.
+    Never for local-alt: falling back to `local` would hand a second opinion
+    to the model that gave the first."""
+    return {LOCAL: LOCAL_ALT, LOCAL_CODE: LOCAL}.get(alias)
