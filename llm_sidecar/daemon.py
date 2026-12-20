@@ -241,6 +241,21 @@ ERROR_HEADER = "X-Sidecar-Error"
 BUSY_RETRY_S = 30
 
 
+def server_said(e: Exception) -> str:
+    """The reason in a model server's refusal, which the exception leaves out:
+    "400 Bad Request" says nothing, the body says there is no room."""
+    response = getattr(e, "response", None)
+    if response is None:
+        return ""
+    try:
+        body = response.json()
+        error = body.get("error")
+        said = error.get("message") if isinstance(error, dict) else error
+        return str(said or body.get("detail") or "")[:400]
+    except Exception:       # not JSON, or a stream body never read
+        return ""
+
+
 def error_code(e: Exception) -> str | None:
     """busy | usage_limit | login | local_only, or None for anything else."""
     if isinstance(e, claude_cli.ClaudeCliLimitError | claude_api.ClaudeApiBudgetError):
@@ -248,11 +263,15 @@ def error_code(e: Exception) -> str | None:
     if isinstance(e, claude_cli.ClaudeCliAuthError | claude_api.ClaudeApiAuthError):
         return "login"
     if isinstance(e, private.LocalOnlyError):
-        return "local_only"
+        # A server too busy to say where it runs is worth asking again.
+        return "busy" if "did not answer" in str(e) else "local_only"
     status = getattr(e, "status", None) or getattr(
         getattr(e, "response", None), "status_code", None)
-    # 507 is a local server with no room for the model.
-    if isinstance(e, NoWorkingModel) or status in (429, 503, 507):
+    # 507 is a local server with no room for the model. oMLX refuses a prompt
+    # that would not fit with a 400, and only the body says so.
+    said = server_said(e).lower()
+    if (isinstance(e, NoWorkingModel) or status in (429, 503, 507)
+            or "memory guard" in said or "does not fit" in said):
         return "busy"
     return None
 
@@ -267,7 +286,8 @@ def failure(e: Exception) -> HTTPException:
         headers["Retry-After"] = str(BUSY_RETRY_S)
     else:
         status = 400 if isinstance(e, SidecarError) else 502
-    detail = str(e) if isinstance(e, SidecarError | NoWorkingModel) else f"Upstream call failed: {e}"
+    detail = (str(e) if isinstance(e, SidecarError | NoWorkingModel)
+              else f"Upstream call failed: {server_said(e) or e}")
     return HTTPException(status_code=status, detail=detail, headers=headers or None)
 
 
@@ -1068,6 +1088,8 @@ async def _stream_body(sidecar, rid, created, msgs, target, req, keep_local):
                     model = attempt or sidecar.model_for(
                         target.get("tier"), target.get("budget"), tools=tools,
                         fallback=req.fallback)
+                # sidecar.stream is given the id, so it cannot know to do this.
+                alias = attempt if attempt in choices.ALIASES else ""
                 if not i:
                     yield chunk({"role": "assistant", "content": ""}, model)
                 usage = None
@@ -1096,6 +1118,7 @@ async def _stream_body(sidecar, rid, created, msgs, target, req, keep_local):
                         finish = ev["reason"]
                     elif ev["type"] == "usage":
                         usage = ev["usage"]
+                await run_in_threadpool(choices.release, alias, model, sidecar.config)
                 break
             except private.LocalOnlyError:
                 raise
@@ -1137,7 +1160,7 @@ async def _stream_body(sidecar, rid, created, msgs, target, req, keep_local):
         # The text is for people and for apps that already look for it;
         # `error` is for programs.
         yield chunk({"content": f"\n\n[llm-sidecar error: {e}]"}, model, finish="stop",
-                    error={"code": error_code(e) or "failed", "message": str(e)})
+                    error={"code": error_code(e) or "failed", "message": server_said(e) or str(e)})
     yield "data: [DONE]\n\n"
 
 

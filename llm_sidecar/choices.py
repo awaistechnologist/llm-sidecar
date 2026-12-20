@@ -7,11 +7,17 @@ swapped for another model unless the request says `fallback`.
 
 from __future__ import annotations
 
+import logging
 import re
+import time
+
+import httpx
 
 from . import catalogue, local, picker, private
 from .config import Config
 from .types import SidecarError
+
+logger = logging.getLogger("llm_sidecar.choices")
 
 LOCAL = "local"
 LOCAL_ALT = "local-alt"
@@ -30,10 +36,14 @@ def installed(config: Config) -> list[str]:
 
 
 def _general(config: Config) -> str | None:
-    """A local model pinned to a tier, or else the largest installed one."""
+    """A local model pinned to a tier, or else the largest installed one.
+
+    A pin is returned without asking its server anything. A server short of
+    memory can be slow to answer, and skipping the pin then would swap in
+    another model silently. The call itself checks where the model runs."""
     for tier in (config.default_tier, "balanced", "powerful", "fast"):
         pinned = config.tier_model(tier)
-        if pinned and local.is_local(pinned) and _here(pinned, config):
+        if pinned and local.is_local(pinned):
             return pinned
     return next(iter(installed(config)), None)
 
@@ -72,7 +82,8 @@ def _code(config: Config) -> str | None:
     """`code_model`, which may be written as a bare Ollama tag."""
     name = config.code_model
     model = name if local.is_local(name) else f"ollama/{name}"
-    return model if model in installed(config) else None
+    # As with a pin: a server model is not dropped because its server is slow.
+    return model if local.is_server_model(model) or model in installed(config) else None
 
 
 def resolve(alias: str, config: Config) -> str:
@@ -89,6 +100,28 @@ def resolve(alias: str, config: Config) -> str:
     if not model:
         raise SidecarError(f"{alias}: {why}.")
     return model
+
+
+def release(alias: str, model: str, config: Config) -> None:
+    """Free an Ollama model once `local-alt` has answered, when `local` runs
+    in another program. Ollama keeps a model for five minutes and the two
+    cannot see each other's memory, so `local` would be refused as busy."""
+    if alias != LOCAL_ALT or not model.startswith(local.OLLAMA_PREFIX):
+        return
+    if not local.is_server_model(_general(config) or ""):
+        return              # Ollama swaps between its own models
+    try:
+        httpx.post(f"{config.ollama_host}/api/generate", timeout=30,
+                   json={"model": model[len(local.OLLAMA_PREFIX):], "keep_alive": 0})
+        # The unload is answered before the memory is back.
+        for _ in range(20):
+            held = httpx.get(f"{config.ollama_host}/api/ps", timeout=5).json()
+            if not any(m.get("name") == model[len(local.OLLAMA_PREFIX):]
+                       for m in held.get("models") or []):
+                break
+            time.sleep(0.5)
+    except (httpx.HTTPError, ValueError):
+        logger.warning("could not release %s from Ollama", model, exc_info=True)
 
 
 def fallback_for(alias: str) -> str | None:

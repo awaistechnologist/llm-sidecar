@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -172,3 +173,35 @@ def test_search_can_leave_sites_out(monkeypatch):
     monkeypatch.setattr(search, "search", lambda *a, **k: hits)
     got = Sidecar(config()).search("q", exclude_domains=["snopes.com"])
     assert [r.url for r in got] == ["https://notsnopes.com/b", "https://example.org/c"]
+
+
+def test_a_memory_guard_400_is_busy_and_says_why(machine, monkeypatch):
+    def refuse(*a, **k):
+        request = httpx.Request("POST", "http://127.0.0.1:8000/v1/chat/completions")
+        response = httpx.Response(400, request=request, json={
+            "error": {"message": "oMLX prefill memory guard rejected this prompt"}})
+        response.raise_for_status()
+
+    monkeypatch.setattr(client, "complete", refuse)
+    r = post(served(), model="local")
+    assert r.status_code == 503 and r.headers["x-sidecar-error"] == "busy"
+    assert "memory guard" in r.json()["detail"]
+
+
+def test_local_alt_in_ollama_is_released_when_local_is_elsewhere(machine, monkeypatch):
+    answers(monkeypatch)
+    released = []
+    monkeypatch.setattr(httpx, "post", lambda url, **kw: released.append(kw["json"]))
+    monkeypatch.setattr(httpx, "get", lambda url, **kw: httpx.Response(200, json={"models": []}))
+    sidecar = Sidecar(config())
+    sidecar.complete("hi", model="local", temperature=0.7)
+    assert not released
+    sidecar.complete("hi", model="local-alt", temperature=0.7)
+    assert released == [{"model": "gemma3:27b", "keep_alive": 0}]
+
+
+def test_a_pin_is_kept_when_its_server_is_slow_to_answer(machine, monkeypatch):
+    """Dropping it here once handed `local` to a different model."""
+    monkeypatch.setattr(private, "why_not", lambda m, c: "did not answer" if m == BIG else None)
+    assert choices.resolve("local", config()) == BIG
+    assert choices.resolve("local-code", config()) == CODE

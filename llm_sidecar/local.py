@@ -403,6 +403,9 @@ def is_cluster(srv: Server) -> bool:
     if srv.name == "exo" or urlparse(srv.url).port == 52415:
         return True
     data = _get(srv, "/v1/models", 3.0)
+    if data is None:
+        # A server swapping models can take longer than that to answer.
+        data = _get(srv, "/v1/models", 20.0)
     return data is None or _is_exo(data)
 
 

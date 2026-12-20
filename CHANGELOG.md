@@ -47,8 +47,10 @@ Fixed or Changed.
   when the daemon starts.
 
 ### Added
-- `local`, `local-alt` and `local-code` model names, and `fallback`.
-- `X-Sidecar-Error` header and `error.code` on streams.
+- `local`, `local-alt` and `local-code` model names, and `fallback`. An Ollama
+  model loaded for `local-alt` is released afterwards if `local` runs elsewhere.
+- `X-Sidecar-Error` header and `error.code` on streams. A local server's memory
+  guard counts as `busy`, and its explanation is passed on.
 - `model` and `local_only` on answer, verify and the `/ops` text jobs.
 - `tier` on chat requests, `exclude_domains` on search, `local` in the
   embeddings receipt, `vision` in `/v1/models`, `local_alt_model` setting.

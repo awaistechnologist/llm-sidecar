@@ -255,16 +255,23 @@ class Sidecar:
                           operation=operation, web=web, web_results=web_results,
                           response_format=response_format, tools=tools,
                           tool_choice=tool_choice, extra=extra)
+            def ask(alias: str) -> Completion:
+                chosen = choices.resolve(alias, self.config)
+                try:
+                    return self.complete(model=chosen, **kwargs)
+                finally:
+                    choices.release(alias, chosen, self.config)
+
             with private.local_only():
                 try:
-                    return self.complete(model=choices.resolve(model, self.config), **kwargs)
+                    return ask(model)
                 except LocalOnlyError:
                     raise
                 except Exception:
                     other = choices.fallback_for(model) if fallback else None
                     if not other:
                         raise
-                    return self.complete(model=choices.resolve(other, self.config), **kwargs)
+                    return ask(other)
         if web:
             private.forbid("web retrieval")
         chosen = model or self.model_for(tier, budget, tools=wants_tools, fallback=fallback)
@@ -356,9 +363,10 @@ class Sidecar:
                                        **(extra or {})})
         # Checked here, in a block that closes before the first yield: a rule
         # left set across a yield would leak into the caller's own context.
-        with private.local_only(local_only or model in choices.ALIASES):
-            if model in choices.ALIASES:
-                model = choices.resolve(model, self.config)
+        alias = model if model in choices.ALIASES else ""
+        with private.local_only(local_only or bool(alias)):
+            if alias:
+                model = choices.resolve(alias, self.config)
             chosen = model or self.model_for(tier, budget, tools=bool(extra.get("tools")))
             private.check_model(chosen, self.config)
             private.check_messages(msgs)
@@ -375,6 +383,8 @@ class Sidecar:
                     usage = event["usage"]
                 yield event
         finally:
+            if alias:
+                await asyncio.to_thread(choices.release, alias, chosen, self.config)
             # In a finally block so an abandoned or failed stream still records
             # the tokens it burned before stopping.
             self._record(

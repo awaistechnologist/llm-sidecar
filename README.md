@@ -331,6 +331,8 @@ them by its defaults. Check `version` on `GET /health` before relying on them.
 - `tier` (`fast`, `balanced`, `powerful`) can be sent beside a budget.
 - `local-alt` prefers another model family. Set `local_alt_model` to choose it.
   Two large models may not fit in memory together, so group your calls by model.
+  An Ollama `local-alt` beside a `local` on another server is released after each
+  call, so every call to it includes loading the model.
 - `GET /v1/models` lists the three local names with `resolves_to`, and marks
   models that read images with `vision` (local servers only).
 
