@@ -305,6 +305,9 @@ llm-sidecar phone                                   # use it from your phone, ov
 
 Put one of these in `model`. The sidecar picks what stands behind it.
 
+The `local` names need 0.16.0. An older daemon does not reject them: it routes
+them by its defaults. Check `version` on `GET /health` before relying on them.
+
 | `model` | What you get | Leaves the machine | Costs |
 |---|---|---|---|
 | `local` | Your pinned local model, or else the largest installed | no | nothing |
