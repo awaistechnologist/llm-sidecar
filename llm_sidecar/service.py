@@ -71,6 +71,27 @@ def _protected_location(exe: str) -> str | None:
     return None
 
 
+LOG_LIMIT = 5 * 1024 * 1024
+LOG_KEEP = 1024 * 1024
+
+
+def trim_logs(paths=None) -> None:
+    """Cut an overgrown service log down to its recent end. launchd only ever
+    appends, so truncating in place is safe while it holds the file open."""
+    for path in paths or (LOG, LOG.with_name("llm-sidecar-searxng.log")):
+        try:
+            if path.stat().st_size <= LOG_LIMIT:
+                continue
+            with path.open("rb+") as f:
+                f.seek(-LOG_KEEP, 2)
+                tail = f.read()
+                f.seek(0)
+                f.write(tail[tail.find(b"\n") + 1:])
+                f.truncate()
+        except OSError:
+            pass
+
+
 def _plist(exe: str, port: int) -> str:
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" \

@@ -31,7 +31,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 // A personal build can bake its Mac in:
-//   flutter build apk --dart-define=SIDECAR_URL=https://my-mac.tailnet.ts.net:8443
+//   flutter build apk --dart-define=SIDECAR_URL=https://my-mac.tailnet.ts.net:14001
 // Without it the app asks on first launch.
 const bakedUrl = String.fromEnvironment('SIDECAR_URL');
 
@@ -129,7 +129,7 @@ class _RootState extends State<Root> {
   }
 }
 
-/// https://mac.tail.ts.net:8443/app/ -> https://mac.tail.ts.net:8443
+/// https://mac.tail.ts.net:14001/app/ -> https://mac.tail.ts.net:14001
 String normalise(String raw) {
   var s = raw.trim();
   if (!s.contains('://')) s = 'https://$s';
@@ -203,7 +203,7 @@ class _SetupState extends State<Setup> {
             textInputAction: TextInputAction.go,
             onSubmitted: (_) => _connect(),
             decoration: InputDecoration(
-              hintText: 'https://your-mac.tailnet.ts.net:8443',
+              hintText: 'https://your-mac.tailnet.ts.net:14001',
               errorText: error, errorMaxLines: 3,
               filled: true,
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),

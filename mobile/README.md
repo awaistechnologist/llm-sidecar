@@ -46,13 +46,13 @@ compiled into that APK only and never written to the repository:
 
 ```bash
 flutter build apk --release --target-platform android-arm64 \
-  --dart-define=SIDECAR_URL=https://your-mac.your-tailnet.ts.net:8443
+  --dart-define=SIDECAR_URL=https://your-mac.your-tailnet.ts.net:14001
 ```
 
 ## How it fits together
 
 ```
-phone ──Tailscale (WireGuard, your devices only)──▶ Mac :8443 (tailscale serve, HTTPS)
+phone ──Tailscale (WireGuard, your devices only)──▶ Mac :14001 (tailscale serve, HTTPS)
                                                        │
                                                        ▼
                                           llm-sidecar on 127.0.0.1:4001

@@ -277,6 +277,7 @@ class FakeTailscale:
     def __init__(self, name="my-mac.tail1234.ts.net", funnel=False, serve_rc=0):
         self.calls: list[list[str]] = []
         self.name, self.funnel, self.serve_rc = name, funnel, serve_rc
+        self.ports: dict[int, str] = {}     # tailnet port -> what it proxies to
 
     def __call__(self, ts, *args, timeout=30):
         self.calls.append(list(args))
@@ -284,9 +285,17 @@ class FakeTailscale:
         if args[:2] == ("status", "--json"):
             out = json.dumps({"Self": {"DNSName": self.name + "."}})
         elif args[:3] == ("serve", "status", "--json"):
-            out = json.dumps({"AllowFunnel": {f"{self.name}:8443": True}} if self.funnel else {})
+            out = json.dumps({
+                "TCP": {str(p): {"HTTPS": True} for p in self.ports},
+                "Web": {f"{self.name}:{p}": {"Handlers": {"/": {"Proxy": t}}}
+                        for p, t in self.ports.items()},
+                "AllowFunnel": {f"{self.name}:14001": True} if self.funnel else {}})
         elif args and args[0] == "serve" and "--bg" in args:
             rc = self.serve_rc
+            if not rc:
+                self.ports[int(args[2].split("=")[1])] = args[3]
+        elif args and args[0] == "serve" and args[-1] == "off":
+            self.ports.pop(int(args[1].split("=")[1]), None)
         return subprocess.CompletedProcess(args, rc, out, "boom" if rc else "")
 
 
@@ -319,9 +328,9 @@ def test_phone_serves_the_daemon_privately_on_its_own_port(ts, daemon_up):
     rc, out = run()
     assert rc == 0
     serve = next(c for c in ts.calls if "--bg" in c)
-    assert serve == ["serve", "--bg", "--https=8443", "http://127.0.0.1:4001"]
+    assert serve == ["serve", "--bg", "--https=14001", "http://127.0.0.1:4001"]
     assert not any("funnel" in c for c in ts.calls), "never Funnel: that is public"
-    assert "https://my-mac.tail1234.ts.net:8443/app/" in out
+    assert "https://my-mac.tail1234.ts.net:14001/app/" in out
 
 
 def test_phone_refuses_and_undoes_a_funnelled_port(ts, daemon_up):
@@ -331,7 +340,7 @@ def test_phone_refuses_and_undoes_a_funnelled_port(ts, daemon_up):
     rc, out = run()
     assert rc == 1
     assert "public" in out.lower()
-    assert ["serve", "--https=8443", "off"] in ts.calls
+    assert ["serve", "--https=14001", "off"] in ts.calls
 
 
 def test_phone_wants_the_daemon_running_first(ts, monkeypatch):
@@ -352,9 +361,59 @@ def test_phone_without_tailscale_says_how_to_get_it(monkeypatch):
     assert rc == 1 and "brew install --cask tailscale" in out
 
 
+def offs(ts):
+    return [c for c in ts.calls if c[-1] == "off"]
+
+
 def test_phone_off(ts):
+    ts.ports = {14001: "http://127.0.0.1:4001"}
     rc, _ = run("off")
-    assert rc == 0 and ts.calls == [["serve", "--https=8443", "off"]]
+    assert rc == 0 and offs(ts) == [["serve", "--https=14001", "off"]]
+
+
+def test_phone_never_takes_a_port_from_another_app(ts, daemon_up):
+    ts.ports = {14001: "http://127.0.0.1:8790"}
+    rc, out = run()
+    assert rc == 1 and "8790" in out
+    assert not any("--bg" in c for c in ts.calls) and not offs(ts)
+
+
+def test_phone_on_twice_is_fine(ts, daemon_up):
+    assert run()[0] == 0 and run()[0] == 0
+
+
+def test_phone_off_leaves_another_apps_port(ts):
+    ts.ports = {14001: "http://127.0.0.1:8790", 8443: "http://127.0.0.1:8790"}
+    rc, out = run("off")
+    assert rc == 0 and not offs(ts) and "Left alone" in out
+
+
+def test_phone_off_also_releases_the_old_port_if_it_is_ours(ts):
+    ts.ports = {8443: "http://127.0.0.1:4001"}
+    assert run("off")[0] == 0 and offs(ts) == [["serve", "--https=8443", "off"]]
+
+
+def test_phone_changes_nothing_when_it_cannot_look(ts, daemon_up, monkeypatch):
+    monkeypatch.setattr(phone, "holders", lambda *a: None)
+    assert run()[0] == 1 and run("off")[0] == 1
+    assert not any("--bg" in c for c in ts.calls) and not offs(ts)
+
+
+def test_an_overgrown_log_keeps_only_its_end(tmp_path):
+    from llm_sidecar import service
+    log = tmp_path / "a.log"
+    log.write_bytes(b"old line\n" * 700_000 + b"newest\n")
+    service.trim_logs([log, tmp_path / "missing.log"])
+    assert log.stat().st_size <= service.LOG_KEEP
+    assert log.read_bytes().startswith(b"old line\n") and log.read_bytes().endswith(b"newest\n")
+
+
+def test_a_taken_port_is_noticed():
+    import socket
+
+    from llm_sidecar.daemon import _port_free
+    with socket.create_server(("127.0.0.1", 0)) as held:
+        assert not _port_free("127.0.0.1", held.getsockname()[1])
 
 
 def test_phone_warns_about_shared_tailnets_only_without_a_token(ts, daemon_up):

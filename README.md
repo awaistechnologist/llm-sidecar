@@ -864,7 +864,7 @@ llm-sidecar phone             # put it on your tailnet; prints the address
 That uses [Tailscale](https://tailscale.com): install it on this machine and
 on the phone, signed in to the same account. `llm-sidecar phone` runs
 `tailscale serve` — never `funnel`, which would make it public — on its own
-HTTPS port (8443), so it cannot replace anything you already serve on 443.
+HTTPS port: 10000 + the local port, so 14001. It refuses a port that already serves something else.
 Only devices in your tailnet can open the address. `llm-sidecar phone off`
 stops it.
 

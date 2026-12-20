@@ -13,6 +13,21 @@ aimed at whoever reported it. State what changed, what now breaks, and what
 to do instead. Anything that does not demand a change belongs in Added,
 Fixed or Changed.
 
+## [Unreleased]
+
+### Changed
+- **`llm-sidecar phone` now serves on port 14001** (10000 + the local port)
+  instead of 8443. Run it again, then change the address in the phone app.
+
+### Fixed
+- **`phone` no longer takes a tailnet port from another app**, and `phone off`
+  no longer removes one.
+- A busy local port is reported by name, and overgrown service logs are trimmed
+  when the daemon starts.
+
+### Added
+- `Makefile`, `uv.lock` and `scripts/omlx-service.sh`.
+
 ## [0.15.0] — 2026-12-19
 
 ### Added

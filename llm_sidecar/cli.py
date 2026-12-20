@@ -999,9 +999,9 @@ def main(argv: list[str] | None = None) -> int:
                     "not exposed to your Wi-Fi or the internet. Then open the printed "
                     "address on the phone, or use the Android app in mobile/.")
     ph.add_argument("action", nargs="?", default="on", choices=["on", "off", "status"])
-    ph.add_argument("--port", type=int, default=8443,
-                    help="HTTPS port on your tailnet name (default 8443, so it cannot "
-                         "replace anything you already serve on 443)")
+    ph.add_argument("--port", type=int, default=None,
+                    help="HTTPS port on your tailnet name (default 10000 + the local "
+                         "port, so 14001). A port serving something else is refused")
 
     sx = sub.add_parser("searxng", help="run a local SearXNG for better search")
     sx.add_argument("action", nargs="?", default="status",

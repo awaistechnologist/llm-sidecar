@@ -41,7 +41,11 @@ logger = logging.getLogger(__name__)
 # The HTTPS port on the tailnet name. Not 443: that is the port a Tailscale
 # user is most likely to already be serving something else on, and `serve`
 # replaces whatever was there. A port of our own cannot clobber anything.
-DEFAULT_HTTPS_PORT = 8443
+# Where `phone` used to serve, whatever else was there.
+OLD_HTTPS_PORT = 8443
+# The tailnet port follows from the local one, so two apps on different local
+# ports cannot want the same tailnet port.
+HTTPS_PORT_OFFSET = 10000
 
 # Hosts that mean "this machine" however the caller spelt it, plus the names
 # Docker Desktop and Podman give the host from inside a container — calling
@@ -394,8 +398,49 @@ def _qr(text: str) -> str | None:
     return buf.getvalue()
 
 
-def run(action: str, config, https_port: int = DEFAULT_HTTPS_PORT, out=print) -> int:
+def default_https_port(config) -> int:
+    port = config.daemon_port + HTTPS_PORT_OFFSET
+    return port if port <= 65535 else OLD_HTTPS_PORT
+
+
+def holders(ts: str, port: int) -> list[str] | None:
+    """What this tailnet port serves now: [] for nothing, None if Tailscale
+    could not be asked. `serve` replaces a port's target without a word, so
+    this is read before claiming or releasing one."""
+    r = _ts(ts, "serve", "status", "--json")
+    if r.returncode != 0:
+        return None
+    try:
+        data = json.loads(r.stdout or "{}") or {}
+        found: list[str] = []
+        # Foreground `serve` sessions are listed apart from background ones.
+        for part in [data, *(data.get("Foreground") or {}).values()]:
+            tcp = (part.get("TCP") or {}).get(str(port)) or {}
+            if tcp.get("TCPForward"):
+                found.append(tcp["TCPForward"])
+            for host, web in (part.get("Web") or {}).items():
+                if not host.endswith(f":{port}"):
+                    continue
+                for handler in (web.get("Handlers") or {}).values():
+                    found.append(handler.get("Proxy") or handler.get("Path")
+                                 or "something that is not a proxy")
+            if tcp and not found:
+                found.append("something that is not a web page")
+        return found
+    except (ValueError, AttributeError):
+        return None
+
+
+def _ours(found: list[str] | None, config) -> bool:
+    mine = {f"http://{h}:{config.daemon_port}" for h in ("127.0.0.1", "localhost")}
+    return bool(found) and all(t.rstrip("/") in mine for t in found)
+
+
+def run(action: str, config, https_port: int | None = None, out=print) -> int:
     import httpx
+
+    chosen = https_port is not None
+    https_port = https_port or default_https_port(config)
 
     ts = tailscale_binary()
     if not ts:
@@ -411,12 +456,29 @@ def run(action: str, config, https_port: int = DEFAULT_HTTPS_PORT, out=print) ->
 
     target = f"http://127.0.0.1:{config.daemon_port}"
 
+    # Without --port, an earlier version's port is looked at too.
+    ports = [https_port] if chosen else [https_port, OLD_HTTPS_PORT]
+
     if action == "off":
-        r = _ts(ts, "serve", f"--https={https_port}", "off")
-        if r.returncode != 0:
-            out((r.stderr or r.stdout).strip() or "tailscale serve off failed")
-            return 1
-        out(f"Stopped serving the sidecar on port {https_port} of your tailnet.")
+        stopped = []
+        for port in dict.fromkeys(ports):
+            found = holders(ts, port)
+            if found is None:
+                out("Couldn't read `tailscale serve status`, so nothing was changed.")
+                return 1
+            if not _ours(found, config):
+                if found and port == https_port:
+                    out(f"Port {port} serves {', '.join(found)}, not the sidecar. Left alone.")
+                continue
+            r = _ts(ts, "serve", f"--https={port}", "off")
+            if r.returncode != 0:
+                out((r.stderr or r.stdout).strip() or "tailscale serve off failed")
+                return 1
+            stopped.append(port)
+        for port in stopped:
+            out(f"Stopped serving the sidecar on port {port} of your tailnet.")
+        if not stopped:
+            out("The sidecar wasn't being served on your tailnet.")
         return 0
 
     name = tailnet_name(ts)
@@ -427,11 +489,11 @@ def run(action: str, config, https_port: int = DEFAULT_HTTPS_PORT, out=print) ->
     url = f"https://{name}:{https_port}/app/"
 
     if action == "status":
-        r = _ts(ts, "serve", "status")
-        serving = f":{https_port}" in (r.stdout or "") and target.split("//")[1] in (r.stdout or "")
+        port = next((p for p in ports if _ours(holders(ts, p), config)), None)
         out(f"tailnet name : {name}")
-        out(f"phone app    : {url if serving else '(not serving — run: llm-sidecar phone)'}")
-        if serving and funnel_exposed(ts, https_port):
+        out("phone app    : " + (f"https://{name}:{port}/app/" if port
+                                 else "(not serving — run: llm-sidecar phone)"))
+        if port and funnel_exposed(ts, port):
             out("WARNING      : this port is on Funnel — PUBLIC. Run `llm-sidecar phone off`.")
         return 0
 
@@ -444,6 +506,15 @@ def run(action: str, config, https_port: int = DEFAULT_HTTPS_PORT, out=print) ->
         out("Start it first, ideally as a service so it is up whenever the machine is:")
         out("")
         out("  llm-sidecar service install")
+        return 1
+
+    found = holders(ts, https_port)
+    if found is None:
+        out("Couldn't read `tailscale serve status`, so nothing was changed.")
+        return 1
+    if found and not _ours(found, config):
+        out(f"Refused: port {https_port} of your tailnet already serves {', '.join(found)}.")
+        out("Nothing was changed. Stop that first, or pick another with --port.")
         return 1
 
     r = _ts(ts, "serve", "--bg", f"--https={https_port}", target)
@@ -468,6 +539,10 @@ def run(action: str, config, https_port: int = DEFAULT_HTTPS_PORT, out=print) ->
     out("The sidecar is on your tailnet. Only devices signed in to your own")
     out("Tailscale account can open it — not your Wi-Fi, not the internet.")
     out("")
+    if https_port != OLD_HTTPS_PORT and _ours(holders(ts, OLD_HTTPS_PORT), config):
+        out(f"It is also still on the old port, {OLD_HTTPS_PORT}. Once your phone uses the")
+        out(f"new address: llm-sidecar phone off --port {OLD_HTTPS_PORT}")
+        out("")
     out(f"  {url}")
     out("")
     qr = _qr(url)

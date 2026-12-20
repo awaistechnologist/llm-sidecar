@@ -1021,6 +1021,18 @@ async def _stream_body(sidecar, rid, created, msgs, target, req):
 app = create_app()
 
 
+def _port_free(host: str, port: int) -> bool:
+    import errno
+    import socket
+
+    try:
+        socket.create_server((host, port)).close()
+    except OSError as e:
+        # Anything else (an odd host name, say) is for uvicorn to report.
+        return e.errno != errno.EADDRINUSE and getattr(e, "winerror", None) != 10048
+    return True
+
+
 def main(no_ui: bool = False, port: int | None = None) -> None:
     import uvicorn
 
@@ -1033,6 +1045,13 @@ def main(no_ui: bool = False, port: int | None = None) -> None:
         cfg.daemon_port = port
 
     logging.basicConfig(level=logging.INFO)
+    if not _port_free(cfg.daemon_host, cfg.daemon_port):
+        raise SystemExit(
+            f"Port {cfg.daemon_port} on {cfg.daemon_host} is already taken, perhaps by a "
+            "sidecar that is already running. Stop that, or choose another with "
+            "--port or LLM_SIDECAR_PORT.")
+    from . import service
+    service.trim_logs()
     base = f"http://{cfg.daemon_host}:{cfg.daemon_port}"
     logger.info(
         f"llm-sidecar API on {base}/v1 "
