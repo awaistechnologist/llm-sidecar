@@ -12,9 +12,15 @@ Precedence, lowest to highest:
 from __future__ import annotations
 
 import json
+import logging
 import os
-from dataclasses import dataclass, field, asdict
+import tempfile
+import threading
+from dataclasses import MISSING, dataclass, field, asdict
 from pathlib import Path
+
+logger = logging.getLogger("llm_sidecar.config")
+_saving = threading.Lock()
 
 CONFIG_DIR = Path(os.getenv("LLM_SIDECAR_HOME", Path.home() / ".config" / "llm-sidecar"))
 CACHE_DIR = Path(os.getenv("LLM_SIDECAR_CACHE", Path.home() / ".cache" / "llm-sidecar"))
@@ -35,6 +41,17 @@ class Config:
     # local/<name>/<model> and are treated like Ollama's. Declared, never
     # discovered: see local.py for why.
     local_servers: dict = field(default_factory=dict)
+
+    # A second Mac running oMLX with the same model, used when this one is
+    # full, busy or not running it (macs.py). Set with `llm-sidecar mac add`:
+    # {"name": "mac2", "hosts": ["other.local"], "port": 8000, "api_key": …,
+    #  "use": "auto" | "manual" | "off", "network": false, "split": true}.
+    # `network` allows Wi-Fi and Ethernet; without it only a cable between the
+    # two counts. `split`: use models set up with `mac split` when needed.
+    second_mac: dict = field(default_factory=dict)
+    # Hugging Face repos picked with `llm-sidecar mac choose`. Automatic
+    # routing prefers these among local models; empty means any of them.
+    chosen_models: list[str] = field(default_factory=list)
 
     # Explicit per-tier model pins. When a tier is unset, the picker resolves
     # it live against `default_budget` instead.
@@ -196,17 +213,55 @@ def _restrict(path: Path) -> None:
         pass
 
 
+def mask_key(key: str | None) -> str:
+    """How a key is shown: its last characters, or only that there is one
+    when those would be much of it."""
+    return "" if not key else f"…{key[-4:]}" if len(key) >= 12 else "set"
+
+
+def _well_formed(data: dict, path: Path) -> dict:
+    """The settings whose value is the kind of thing it should be. One typed
+    wrong is ignored with a warning that names it, rather than failing later
+    somewhere that says nothing about the file."""
+    out = dict(data)
+    for name, f in Config.__dataclass_fields__.items():
+        if name not in out:
+            continue
+        default = f.default_factory() if f.default is MISSING else f.default
+        kind = (str if "str" in f.type else bool) if default is None else type(default)
+        value = out[name]
+        fits = (value is None if default is None else False) or (
+            isinstance(value, bool) if kind is bool
+            else isinstance(value, (int, float)) and not isinstance(value, bool) if kind in (int, float)
+            else isinstance(value, (list, tuple)) if kind in (list, tuple)
+            else isinstance(value, kind))
+        if fits and name == "models":
+            out[name] = {k: v for k, v in value.items() if isinstance(v, str)}
+        if fits and name == "retry_delays":
+            fits = all(isinstance(v, (int, float)) for v in value)
+        if not fits:
+            logger.warning("%s: %r has the wrong kind of value, so it is ignored", path, name)
+            out.pop(name)
+    return out
+
+
 def _from_file(path: Path) -> dict:
     if not path.exists():
         return {}
     try:
         with path.open(encoding="utf-8") as f:
             data = json.load(f)
-        if isinstance(data, dict) and (data.get("openrouter_api_key") or any(
+        if not isinstance(data, dict):
+            logger.warning("%s is not a JSON object, so it is ignored", path)
+            return {}
+        data = _well_formed(data, path)
+        second = data.get("second_mac")
+        if (data.get("openrouter_api_key") or (
+                isinstance(second, dict) and second.get("api_key")) or any(
                 isinstance(v, dict) and v.get("api_key")
                 for v in (data.get("local_servers") or {}).values())):
             _restrict(path)
-        return data if isinstance(data, dict) else {}
+        return data
     except (json.JSONDecodeError, OSError):
         # A broken config file should not stop the process from starting —
         # env vars and defaults are enough to run.
@@ -314,16 +369,45 @@ def load(**overrides) -> Config:
     """Build a Config from file + env, with keyword overrides winning outright."""
     data: dict = {}
     data.update(_from_file(CONFIG_FILE))
-    data.update(_from_env())
-    data.update({k: v for k, v in overrides.items() if v is not None})
-
     # Merge rather than replace the models dict, so an env pin for one tier
     # doesn't wipe file pins for the others.
+    pins = data.get("models") or {}
+    data.update(_from_env())
+    if pins:
+        data["models"] = {**pins, **data["models"]}
+    data.update({k: v for k, v in overrides.items() if v is not None})
+
     known = {f.name for f in Config.__dataclass_fields__.values()}
     clean = {k: v for k, v in data.items() if k in known}
     if "retry_delays" in clean:
         clean["retry_delays"] = tuple(clean["retry_delays"])
     return Config(**clean)
+
+
+def _put(data: dict) -> None:
+    # Owner-only from the first byte (mkstemp): the file can hold an API key.
+    fd, tmp = tempfile.mkstemp(dir=CONFIG_DIR, prefix="config.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2)
+        os.replace(tmp, CONFIG_FILE)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+
+
+def pin(tier: str, model: str) -> dict:
+    """Save one tier's model, or none for "", without touching the others.
+    Returns the pins now in the file."""
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    with _saving:
+        data = _from_file(CONFIG_FILE)
+        pins = dict(data.get("models") or {})
+        pins.pop(tier, None)
+        if model:
+            pins[tier] = model
+        _put({**data, "models": pins})
+        return pins
 
 
 def save(config: Config, include_api_key: bool = False,
@@ -350,20 +434,25 @@ def save(config: Config, include_api_key: bool = False,
     data["retry_delays"] = list(config.retry_delays)
     if not include_api_key:
         data.pop("openrouter_api_key", None)
-        if not clear_api_key:
-            existing = _from_file(CONFIG_FILE).get("openrouter_api_key")
-            if existing:
-                data["openrouter_api_key"] = existing
-    if only is not None:
+    # One at a time: each save reads the file, changes it and puts it back.
+    with _saving:
         on_disk = _from_file(CONFIG_FILE)
-        if on_disk:
+        if not include_api_key and not clear_api_key and on_disk.get("openrouter_api_key"):
+            # As it is now: another save may have cleared it a moment ago.
+            data["openrouter_api_key"] = on_disk["openrouter_api_key"]
+        if only is not None:
             data = {**on_disk, **{k: data[k] for k in only if k in data}}
-    tmp = CONFIG_FILE.with_suffix(".json.tmp")
-    # Owner-only from the first byte: the file can hold an API key, and
-    # open() would otherwise create it world-readable (umask 022).
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
-    os.chmod(tmp, 0o600)
-    tmp.replace(CONFIG_FILE)
+            if clear_api_key:
+                data.pop("openrouter_api_key", None)
+        else:
+            # What the environment says is for this run, not for the file.
+            for k, v in _from_env().items():
+                if k == "models":
+                    pins = {t: m for t, m in data[k].items() if v.get(t) != m}
+                    data[k] = {**{t: m for t, m in (on_disk.get(k) or {}).items() if t in v}, **pins}
+                elif k in data and data[k] == v and k != "openrouter_api_key":
+                    data.pop(k)
+                    if k in on_disk:
+                        data[k] = on_disk[k]
+        _put(data)
     return CONFIG_FILE

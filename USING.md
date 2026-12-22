@@ -12,7 +12,8 @@ Nothing here needs an API key from you. The sidecar holds the credentials.
 ## 1. Chat — it is OpenAI-compatible
 
 Point any OpenAI client at it. The `api_key` is required by the format and
-ignored.
+ignored, unless the daemon was given a token (`LLM_SIDECAR_TOKEN`): then it is
+that token.
 
 ```python
 from openai import OpenAI
@@ -53,6 +54,7 @@ You almost never need a real model id.
 | `auto` | the sidecar decides |
 | `fast` / `balanced` / `powerful` | pick by speed-vs-quality |
 | `free` / `cheap` / `best` | pick by what it may cost |
+| `local` / `local-alt` / `local-code` | a model on this machine, and never anywhere else |
 | `claude/sonnet`, `claude/opus`, `claude/haiku` | the Claude subscription on this machine |
 | `ollama/llama3.1:latest` | a specific local model |
 | `local/omlx/<model>` | a model on a local server you added (`llm-sidecar local`) |
@@ -62,7 +64,8 @@ That last row is the point: an app hardcoded to `gpt-4o` gets a working model
 instead of an error, and never finds out.
 
 Every response carries an `x_sidecar` block saying what actually answered,
-what it cost, and whether it was cached.
+what it cost, whether it was cached, and in `served_by` the second Mac if one
+answered.
 
 ---
 
@@ -78,7 +81,7 @@ curl -s localhost:4001/v1/answer \
 |---|---|
 | `POST /v1/answer` | answer a question from live web sources, **with citations** |
 | `POST /v1/verify` | fact-check a list of claims against live evidence |
-| `POST /v1/embeddings` | OpenAI shape; local embedding models |
+| `POST /v1/embeddings` | OpenAI shape; a local embedding model unless you name another |
 | `POST /v1/rank` | rank candidates by meaning, not substring |
 | `POST /ops/summarise`, `/ops/classify`, `/ops/extract` | bounded structured work |
 | `POST /ops/search`, `/ops/read-url` | web search and page reading |
@@ -261,7 +264,8 @@ claude mcp add --scope user llm-sidecar -- llm-sidecar-mcp
 Tools: `search_web`, `answer_question`, `read_url`, `verify_claims`,
 `extract_claims`, `fact_check_document`, `delegate`, `summarise`, `classify`,
 `extract_fields`, `generate_image`, `edit_with_references`, `upscale_image`,
-`list_image_profiles`, `usage_report`, `sidecar_status`.
+`list_image_profiles`, `usage_report`, `allowances`, `sidecar_status`,
+`whats_new`.
 
 ---
 
@@ -328,8 +332,8 @@ where output files land. Those are the four things consumers pin.
 
 ## 7. Assume this
 
-- **Loopback only.** Do not expose port 4001. It is unauthenticated by
-  design, holds an API key, and can spend money.
+- **Loopback only.** Do not expose port 4001. It is unauthenticated unless you
+  set `LLM_SIDECAR_TOKEN`, holds an API key, and can spend money.
 - **Call it by a name it answers to.** The daemon checks the Host header —
   that is what stops a web page reaching it through DNS rebinding — and
   answers to `localhost`, `127.0.0.1`, `::1`, `*.ts.net`, and

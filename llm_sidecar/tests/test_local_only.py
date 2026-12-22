@@ -5,7 +5,7 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from llm_sidecar import Sidecar, client, local, local_only, private
+from llm_sidecar import Sidecar, client, local, local_only, private, split
 from llm_sidecar.config import Config
 from llm_sidecar.private import LocalOnlyError
 
@@ -34,6 +34,7 @@ def config(**kw):
 @pytest.fixture
 def servers_answer(monkeypatch):
     monkeypatch.setattr(local, "is_cluster", lambda srv: srv.name == "exo")
+    monkeypatch.setattr(split, "leaves_this_mac", lambda srv, wire: False)
 
 
 @pytest.mark.parametrize("model", [

@@ -121,7 +121,7 @@ def is_server_model(model_id: str | None) -> bool:
 def clean_url(url: str) -> str:
     """Base URL without a trailing slash or /v1, so both spellings a user
     might paste work."""
-    url = (url or "").strip().rstrip("/")
+    url = (url if isinstance(url, str) else "").strip().rstrip("/")
     if url.endswith("/v1"):
         url = url[:-3].rstrip("/")
     return url
@@ -132,10 +132,13 @@ def check_entry(name: str, url: str) -> str | None:
     if not NAME_RE.match(name or ""):
         return ("A server name is lower-case letters, digits, - and _ "
                 "(it becomes part of the model id: local/<name>/<model>).")
-    parsed = urlparse(clean_url(url))
-    if parsed.scheme not in ("http", "https") or not parsed.hostname:
-        return "Give the server's URL, e.g. http://127.0.0.1:8000"
-    return None
+    try:
+        parsed = urlparse(clean_url(url))
+        # Reading the port is what checks it.
+        ok = parsed.scheme in ("http", "https") and parsed.hostname and parsed.port != 0
+    except ValueError:
+        ok = False
+    return None if ok else "Give the server's URL, e.g. http://127.0.0.1:8000"
 
 
 def servers(config: Config) -> list[Server]:
@@ -243,7 +246,10 @@ def size_from_name(name: str) -> int:
 
 def _get(srv: Server, path: str, timeout: float) -> dict | None:
     try:
-        r = httpx.get(f"{srv.url}{path}", headers=srv.headers, timeout=timeout)
+        # Not through a proxy for a server on this machine: it would be handed
+        # the key.
+        r = httpx.get(f"{srv.url}{path}", headers=srv.headers, timeout=timeout,
+                      **({"trust_env": False} if srv.on_this_machine else {}))
         if r.status_code != 200:
             return None
         data = r.json()
@@ -312,8 +318,8 @@ def listing(srv: Server, timeout: float = 2.0) -> list[dict] | None:
         return _exo_listing(srv, timeout)
     rows: dict[str, dict] = {}
     for m in data.get("data") or []:
-        name = m.get("id")
-        if not name:
+        name = m.get("id") if isinstance(m, dict) else None
+        if not name or not isinstance(name, str):
             continue
         # llama.cpp describes the loaded model under `meta`: its size on
         # disk and the context it was started with.
@@ -333,14 +339,19 @@ def listing(srv: Server, timeout: float = 2.0) -> list[dict] | None:
     status = _get(srv, "/v1/models/status", timeout) if rows else None
     seen: dict[str, str] = {}
     for m in (status or {}).get("models") or []:
-        row = rows.get(m.get("id"))
+        row = rows.get(m.get("id")) if isinstance(m, dict) else None
         if row is None:
             continue
         # actual_size is what a loaded model occupies; before that the
         # server's estimate of what it will keep resident.
         size = m.get("actual_size") or m.get("resident_estimated_size") or m.get("estimated_size")
+        if m.get("distributed"):
+            # Split across Macs (split.py). What it occupies here is only a
+            # part, so its size is that of the whole.
+            row["split"] = (m.get("cluster") or {}).get("deployment_id") or row["name"]
+            size = m.get("estimated_size")
         if size:
-            row.update(size_bytes=int(size), size_estimated=not m.get("actual_size"))
+            row.update(size_bytes=int(size), size_estimated=bool(m.get("distributed")) or not m.get("actual_size"))
         row["loaded"] = bool(m.get("loaded"))
         row["context_length"] = int(m.get("model_context_length") or row["context_length"] or 0)
         row["kind"] = _kind(m.get("model_type"), row["name"])
@@ -364,9 +375,18 @@ def listing(srv: Server, timeout: float = 2.0) -> list[dict] | None:
                 seen[key] = keep
                 rows.pop(drop, None)
 
+    from . import split
+    whole = {r["name"].split("--")[-1].lower() for r in rows.values() if not r.get("split")}
+    for row in rows.values():
+        # The same model as another row, which is the one to offer.
+        if row.get("split") and row["name"].lower().removesuffix(split.SUFFIX) in whole:
+            row["kind"] = "split"
+
     known = _measured()
     learned = False
     for row in rows.values():
+        if row.get("split"):
+            continue
         key = f"{srv.url}|{row['name']}"
         if not row["size_estimated"]:
             if known.get(key) != row["size_bytes"]:
@@ -430,8 +450,8 @@ def _exo_listing(srv: Server, timeout: float) -> list[dict]:
     running, _ = _exo_instances(srv, timeout)
     rows = []
     for m in data.get("data") or []:
-        name = m.get("id")
-        if not name:
+        name = m.get("id") if isinstance(m, dict) else None
+        if not name or not isinstance(name, str):
             continue
         megabytes = int(m.get("storage_size_megabytes") or 0)
         tasks = m.get("tasks") or []
@@ -485,6 +505,27 @@ def cluster_fit(config: Config, row: dict) -> dict | None:
     return {"verdict": "tight" if gib < total("ramTotal") else "too_big", **shape}
 
 
+# oMLX answers 409 while it is unloading the model asked for, which takes it
+# a second or two. Asked again this often, for this long. Its other 409s, such
+# as a model that failed to load, do not pass by waiting.
+UNLOAD_POLL = 0.5
+UNLOAD_WAIT = 10.0
+
+
+def unloading(r: httpx.Response | None) -> bool:
+    return r is not None and r.status_code == 409 and "unload is pending" in r.text
+
+
+def after_unload(model: str, send) -> httpx.Response:
+    """send(), again for as long as the server is still unloading the model."""
+    until = time.time() + UNLOAD_WAIT
+    while True:
+        r = send()
+        if not is_server_model(model) or not unloading(r) or time.time() > until:
+            return r
+        time.sleep(UNLOAD_POLL)
+
+
 def needs_instance(response) -> bool:
     """EXO's answer to a request for a model it is not running."""
     if response is None or response.status_code != 404:
@@ -503,12 +544,24 @@ def place(model: str, config: Config, timeout: float = EXO_PLACE_TIMEOUT) -> Non
     what EXO said."""
     srv, wire = resolve(model, config)
     previews = _exo_previews(srv, wire)
-    usable = [p for p in previews if not p.get("error") and p.get("instance")]
+    from . import cluster
+
+    def workable() -> list[dict]:
+        return [p for p in previews if not p.get("error") and p.get("instance")]
+    usable = workable()
+    if not usable and previews and cluster.make_room(config):
+        # EXO measures memory every second or so.
+        settle = time.time() + cluster.SETTLE
+        while not usable and time.time() < settle:
+            time.sleep(1.0)
+            previews = _exo_previews(srv, wire)
+            usable = workable()
     if not usable:
         why = next((p["error"] for p in previews if p.get("error")), "it offered no placement")
         raise SidecarError(
             f"EXO cannot start {wire} now: {why}. Free memory on the cluster "
             f"(llm-sidecar local unload) or add a machine.")
+    before = {i["id"] for rows in _exo_instances(srv)[0].values() for i in rows}
     r = httpx.post(f"{srv.url}/instance", json={"instance": usable[0]["instance"]},
                    headers=srv.headers, timeout=30.0)
     r.raise_for_status()
@@ -516,6 +569,7 @@ def place(model: str, config: Config, timeout: float = EXO_PLACE_TIMEOUT) -> Non
     while time.time() < deadline:
         instances, runners = _exo_instances(srv)
         states = [runners.get(rid, "") for inst in instances.get(wire, []) for rid in inst["runners"]]
+        cluster.started([i["id"] for i in instances.get(wire, []) if i["id"] not in before])
         if states and all(s in EXO_READY for s in states):
             return
         failed = [s for s in states if "Fail" in s]
@@ -560,10 +614,11 @@ def models_raw(config: Config, timeout: float = 2.0) -> list[dict]:
 def models(config: Config, timeout: float = 1.5) -> list[ModelInfo]:
     """Chat models on the declared servers, largest first. [] when none is
     running: like Ollama being off, a normal state."""
-    from . import catalogue
+    from . import catalogue, private
 
     keep = [r for r in models_raw(config, timeout)
-            if r["kind"] == "chat" and not catalogue.is_specialised(r["name"])]
+            if r["kind"] == "chat" and not catalogue.is_specialised(r["name"])
+            and not (r.get("split") and private.model_here())]
     keep.sort(key=lambda r: r["size_bytes"], reverse=True)
     return [ModelInfo(id=r["id"], name=f"{r['name']} ({r['server']})",
                       context_length=r["context_length"], size_bytes=r["size_bytes"],

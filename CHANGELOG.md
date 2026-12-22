@@ -15,6 +15,88 @@ Fixed or Changed.
 
 ## [Unreleased]
 
+### Action required
+- You send a bare name such as `text-embedding-3-small` to `/v1/embeddings` or
+  `/v1/rank`: leave `model` out, or give a full id.
+- You fetch `/app/images/…` with the daemon token as `?t=`: send it in the
+  `Authorization` header instead.
+- You read the exit status of `llm-sidecar verify --json`: it is now 1 when a
+  claim is contradicted, as it is without `--json`.
+- You call an MCP tool with an argument it does not have: it is now refused.
+  Leave the argument out.
+- You read the exit status of `llm-sidecar config clear-key`: it is now 1 when a
+  running daemon refused the change and still has the key.
+
+### Added
+- **A second Mac running oMLX** (`llm-sidecar mac`). Requests go to it when this
+  Mac is busy, full or not running oMLX, and each Mac covers for the other.
+  A cable only (Thunderbolt or USB) unless `--wifi on`; `--use manual` or `off` to override.
+  `local_only` and the `local` names never leave this Mac.
+- `llm-sidecar mac choose`: pick models once for both Macs. It works out where
+  each belongs, downloads after one yes, and routing then prefers them.
+- `llm-sidecar mac split MODEL`: when other apps leave neither Mac room for a
+  model, oMLX runs half on each. Cut again each time to fit what is free.
+  It refuses to set up over Wi-Fi unless `--wifi on`, and says how to give the
+  cable an address oMLX accepts. A request with an image, `seed`, `logprobs` or
+  `logit_bias` is not sent to a split. A reply cut off because the other Mac
+  went away is an error, not a finished answer.
+- For models too big for either Mac, EXO and oMLX now make room for each other.
+- A request that arrives while oMLX is unloading the model waits for that
+  instead of failing.
+- `served_by` in `x_sidecar` when the second Mac answered. The dashboard and
+  the phone app show it.
+- The dashboard offers the `local` names, which stay on this computer.
+- `local_only` on every MCP tool that is given text, a question or an address.
+- `logit_bias` is passed on. It used to be dropped.
+
+### Changed
+- The model suggestions, after testing seven models again on harder questions:
+  Gemma 4 26B for 24 GB, Qwen3.5 4B as the small one instead of Llama 3.2, and
+  a slow model is not the first offer where a quick one is as good.
+- A request to an EXO model while EXO is closed says so, instead of
+  "connection refused".
+- A stream that a local or cloud model breaks off ends in an `error` frame. It
+  used to end in `finish_reason: "stop"`, as if the answer were whole.
+
+### Fixed
+- **MCP tools ignored `local_only`, and `model` where they have none**, without
+  saying so: the text could go to a cloud model or the web.
+- With `HTTP_PROXY` set, looking at a local server's models and applying a
+  setting to the daemon handed their key to the proxy. Chats still follow the
+  proxy, and `local_only` refuses them; `NO_PROXY=localhost,127.0.0.1` avoids it.
+- `local_only` refuses a model that oMLX runs split across Macs, for chat,
+  embeddings and ranking, and refuses when oMLX does not say.
+- A tier pinned to `local`, `local-alt` or `local-code` sent the request to
+  OpenRouter with that as the model. It now means what the name means.
+- `/v1/embeddings` and `/v1/rank` did the same with those names. They now use the
+  local embedding model. A name that is not a full id is refused, not sent.
+- `local_only` in the body of `/ops/search` and `/ops/read-url` was ignored. It
+  is now refused, as the header already was.
+- A streamed reply without a token count carries the `x_sidecar` receipt, in its
+  last frame.
+- A bad address or port, a `claude-api-credit` that is not a number, and a file
+  that is not text are refused in a sentence and not saved.
+- The installers find Python 3.14.
+- `config key --save` and `config clear-key` reach a running daemon, which kept
+  using the old key.
+- The phone app put the daemon's token in picture addresses, and so in the log.
+  It now uses a key that opens pictures only.
+- Settings from the environment, such as `LLM_SIDECAR_MODEL_FAST`, were written to
+  the config file by the next save, and wiped the pins of other tiers.
+- Settings changed at the same moment are all saved, and a key being cleared
+  does not come back.
+- A reply with no message in it, and a stream with nothing in it or a piece that
+  cannot be read, are errors. They were taken for an answer.
+- A setting of the wrong kind in the config file is ignored with a warning that
+  names it. The daemon refuses one with a 400 and keeps what it had.
+- `/v1/answer` said `grounded` for a model's `"false"`, and for a source that
+  does not exist or is not a number.
+- Message content that is neither text nor a list of parts is a 400.
+- `whats_new` and `/changelog` cut wrapped items short and left out the actions
+  of all but ten releases. `not_shown` says how many releases are not listed.
+- The MCP server reports its version when a client connects.
+- The dashboard asks for the token once, not three times.
+
 ## [0.16.0] — 2026-12-20
 
 ### Action required

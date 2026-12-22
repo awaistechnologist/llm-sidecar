@@ -34,7 +34,7 @@ It is not instant: a grounded answer means a search, two or three page fetches
 and a model call, so expect tens of seconds — more on free models, which are
 slow and sometimes have to be rotated past.
 
-> **Status: early (0.6.0).** The API may still move. Extracted from
+> **Status: early.** The API may still move. Extracted from
 > [Agora](https://github.com/awaistechnologist/agora), where the routing and
 > verification were originally built and proven.
 
@@ -319,6 +319,9 @@ them by its defaults. Check `version` on `GET /health` before relying on them.
 | any exact id | That model | depends | depends |
 | `auto`, or anything else | Your defaults: the pin, else the default budget | depends | depends |
 
+"No" is about the model. A web search you ask for, with `/v1/answer` or
+`/v1/verify`, sends the question or the claims out; `local_only` refuses it.
+
 - **Default to `local`.** Use `cheap`, `best` or Claude only when the user chose it.
   An app may recommend one if the user sees and confirms it.
 - **Name an exact model only** if the user chose it, you have measured it as
@@ -336,8 +339,9 @@ them by its defaults. Check `version` on `GET /health` before relying on them.
 - `GET /v1/models` lists the three local names with `resolves_to`, and marks
   models that read images with `vision` (local servers only).
 
-`/v1/answer`, `/v1/verify` and the `/ops` text jobs take the same `model`. On
-answer and verify a local name picks the model but the search still uses the
+`/v1/answer`, `/v1/verify` and the `/ops` text jobs take the same `model`. So do
+the MCP tools that have one; all of them that take your text have `local_only`,
+and an argument a tool does not have is refused. On answer and verify a local name picks the model but the search still uses the
 internet; `local_only` forbids it. `/ops/search` takes `exclude_domains`.
 
 A failed call says why in the `X-Sidecar-Error` header, or in `error.code` on a
@@ -681,6 +685,95 @@ one: `local add` says so, and the phone app labels those models by server
 name rather than "never leaves the Mac". `--api-key` is for a server that
 wants one; it is stored in the config file, which is owner-only.
 
+### Two Macs
+
+With a second Mac running oMLX, pick your models once and llm-sidecar decides
+where each request runs.
+
+On the other Mac: install oMLX and have it listen on the network. A key is
+required for that, and any other device on that network can reach it too.
+
+```bash
+omlx serve --host :: --api-key a-key-you-make-up
+```
+
+On this one:
+
+```bash
+llm-sidecar mac find                                   # a Mac on a cable
+llm-sidecar mac add other-mac.local --api-key a-key-you-make-up
+llm-sidecar mac choose                                 # pick models for the two together
+```
+
+`choose` lists models with where each would run, and takes any Hugging Face
+MLX repo besides. After one yes it downloads what is missing, to each Mac
+that needs it. From then on automatic routing prefers those models.
+
+| the model | where it goes |
+|---|---|
+| fits either Mac | on both; requests go to this Mac, and to the other when this one is busy, full or not running oMLX |
+| fits one Mac only | on that one |
+| fits one, but neither has room just now | split across both by oMLX, if you set that up (below) |
+| fits neither, but the two together | split across both by EXO (optional, below) |
+
+Whole on one Mac comes first: a split is slower. "Full" is oMLX's
+own memory limit, so its safe, balanced and aggressive settings apply on each
+Mac. If a Mac fails before the first word, the request is asked again on the
+other; after it, you get an error rather than half of one answer and half of
+another. One that times out is not asked again: it may still be running.
+
+Overrides:
+
+```bash
+llm-sidecar mac                      # what each has, and what is wrong if anything is
+llm-sidecar mac set --use manual     # only when named: --model local/mac2/NAME
+llm-sidecar mac set --use off
+llm-sidecar mac set --wifi on        # default: a cable between the two only
+llm-sidecar mac set --split off      # never split by itself; see below
+```
+
+A locked tier or `--model` still decides the model. Over Wi-Fi, prompts,
+replies and the key are not encrypted. `local_only`, and the names `local`,
+`local-alt` and `local-code`, never use the other Mac. `llm-sidecar code`,
+`bench` and embeddings use this Mac only, unless you name another by a full id.
+
+**When other apps have filled both Macs**, a model that fits on an empty one
+may fit on neither. The two can then hold half each:
+
+```bash
+llm-sidecar mac split Qwen4-35B-A3B-oQ4e-mtp          # --off undoes it
+```
+
+Both Macs need the model downloaded; the split itself takes no extra disk
+space. It is used by itself when neither Mac has room for the whole model, and
+is cut again each time to fit what is free. The first answer takes longer while
+it loads. Once in memory it goes on answering, until oMLX unloads it or there is
+room for the whole model beside it: one Mac is several times faster than a split
+over the cable. `--model local/omlx/NAME-split` asks for it by name. A split takes
+text only, without `seed`, `logprobs` or `logit_bias`; a request with those, or
+with a longer prompt than it has room for, is not sent to it.
+
+It needs, once:
+
+- oMLX's Distributed Inference on, on both Macs, and the same oMLX version.
+- A login from this Mac to the other without a password, which oMLX uses to
+  start its half. Pair the two in oMLX's Cluster tab. Or use a login of your
+  own: `ssh-add` its key, and pass `--ssh user@other-mac.local`.
+- An IPv4 address on the cable, set by hand on both Macs: for example 10.87.43.1
+  and 10.87.43.2, subnet mask 255.255.255.0 (System Settings, Network, the port).
+  A cable gives itself one that starts with 169.254, or none. oMLX does not use
+  those and would send every word over Wi-Fi, so `mac split` stops and shows the
+  commands. Everything else here works without this. If EXO is installed, give the
+  port a second entry for this: EXO sets its own back to automatic every half hour.
+- For Qwen4, an oMLX release that can split it. 0.8.7 cannot.
+
+**Models too big for either Mac** need EXO, open on both, and
+`llm-sidecar local add exo http://127.0.0.1:52415`. You do not need it for
+anything that fits on one. Automatic routing uses these models for the
+`powerful` tier alone. Idle oMLX models are unloaded on both Macs to make
+room, and EXO's memory is given back when an oMLX model needs it, if
+llm-sidecar was what started it.
+
 ### Default models (locking a tier)
 
 Normally a tier chooses its own model and re-checks every 15 minutes.
@@ -1019,7 +1112,7 @@ pip install "llm-sidecar[images]"
 ```
 
 ```bash
-llm-sidecar image gen "a red apple on a wooden table" --out ./pics --profile draft
+llm-sidecar image gen "a red apple on a wooden table" --out ./pics --profile fast
 ```
 
 ### Profiles, not models
@@ -1067,8 +1160,9 @@ formats.
   back would mean the licence check only applies when the service happens
   to be down.
 - **One model resident at a time**, swapped on demand, dropped after 10 idle
-  minutes (1 minute for a model that takes most of the machine). `draft`
-  peaks near 31 GiB; holding two is how a 36 GiB machine starts swapping.
+  minutes (1 minute for a model that takes most of the machine).
+  `zimage-negprompt` peaks near 31 GiB; holding two is how a 36 GiB machine
+  starts swapping.
 - **No job starts without room for it.** When a job is next, the engine
   checks the memory free right then, not just the machine's size. If it
   is short, it asks Ollama to unload, then refuses with HTTP 503 and
@@ -1243,8 +1337,8 @@ an explanation rather than a stack trace.
   wrong for anything shared.
 - Parallel verification helps against cloud models, not against a single local
   Ollama model — those queue server-side anyway.
-- **Embeddings are local-only.** OpenRouter proxies chat completions and
-  lists no embedding models at all, so `embed`/`rank` need
+- **Embeddings are local** unless you name a cloud embedding model by its full
+  id. OpenRouter's catalogue lists none, so `embed`/`rank` need
   `ollama pull nomic-embed-text`, or an embedding model on a local server.
   They refuse rather than falling back to a
   chat model, because chat-model vectors rank wrongly — measured: asked to
@@ -1283,23 +1377,19 @@ an explanation rather than a stack trace.
 | `phone.py` · `ui/app.html` | The phone app, the Host check, `llm-sidecar phone` |
 | `mobile/` | The Android app (Flutter); not part of the Python package |
 
-The core imports nothing but `httpx`. FastAPI and `mcp` are optional extras,
-pulled in only by the doors that need them:
-
-```bash
-pip install -e ".[search]"    # web search
-pip install -e ".[daemon]"    # HTTP server + dashboard
-pip install -e ".[mcp]"       # MCP server
-pip install -e ".[all]"
-```
+Importing the library loads nothing but `httpx`; each door loads what it
+needs. All of that is installed by default. Two extras add something:
+`images` (Apple Silicon only) and `claude-api`. `search`, `daemon`, `mcp` and
+`all` still work and add nothing.
 
 ## Tests
 
 ```bash
+pip install -e ".[dev]"
 pytest
 ```
 
-152 tests, fully offline — every network path is stubbed. Live-provider
+Fully offline: every network path is stubbed. Live-provider
 behaviour is verified by hand.
 
 ## Keeping a request on this machine

@@ -324,7 +324,10 @@ def test_code_check_sets_up_a_local_agent(home):
     import shutil
     if not shutil.which("qwen"):
         pytest.skip("Qwen Code not installed")
-    tags = httpx.get("http://localhost:11434/api/tags", timeout=3).json().get("models") or []
+    try:
+        tags = httpx.get("http://localhost:11434/api/tags", timeout=3).json().get("models") or []
+    except httpx.HTTPError:
+        pytest.skip("Ollama is not running")
     if not any(m["name"].startswith("qwen3.6:35b") for m in tags):
         pytest.skip("qwen3.6:35b not pulled")
     r = _cli(home, "code", "--check")

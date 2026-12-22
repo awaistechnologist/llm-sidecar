@@ -44,6 +44,8 @@ class Completion:
     finish_reason: str = "stop"
     # A thinking model's reasoning, when the provider returns it separately.
     reasoning: str = ""
+    # The second Mac's name when it ran there (see macs.py), else empty.
+    served_by: str = ""
 
     @property
     def is_local(self) -> bool:

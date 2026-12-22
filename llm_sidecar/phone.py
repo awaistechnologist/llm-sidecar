@@ -28,6 +28,7 @@ an API key and spends money on request.
 
 from __future__ import annotations
 
+import hmac
 import json
 import logging
 import re
@@ -155,6 +156,12 @@ class PhoneImage(BaseModel):
     seed: int | None = None
 
 
+def image_key(token: str) -> str:
+    """Opens the image files and nothing else, and does not give away the
+    token it is made from."""
+    return hmac.new(token.encode(), b"llm-sidecar images", "sha256").hexdigest()[:32]
+
+
 def install_routes(app, cfg, sidecar, require_token, op) -> None:
     from fastapi import Depends, Header, HTTPException
     from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
@@ -251,8 +258,13 @@ def install_routes(app, cfg, sidecar, require_token, op) -> None:
         except Exception as e:
             search = {"state": "unknown", "message": str(e)[:200]}
 
+        from . import macs
+        mac = macs.second(cfg)
         return {
-            "version": _version(),
+            # Named when a local model may be answered there, so the app does
+            # not say a conversation stays on this Mac.
+            "second_mac": mac.name if mac and mac.use != "off" else None,
+            "image_key": image_key(cfg.daemon_token) if cfg.daemon_token else "", "version": _version(),
             "search": search,
             "local": local,
             "claude": claude,
@@ -315,10 +327,10 @@ def install_routes(app, cfg, sidecar, require_token, op) -> None:
     @app.get("/app/images/{name}", include_in_schema=False)
     def phone_image_file(name: str, t: str = "", authorization: str | None = Header(default=None)):
         # An <img> tag cannot send an Authorization header, so when a token
-        # is configured the page appends it as ?t=. Accepted for image files
-        # only, where the alternative is images that never load.
+        # is configured the page appends image_key() as ?t=. Never the token
+        # itself: addresses end up in logs, history and shared links.
         if cfg.daemon_token and authorization != f"Bearer {cfg.daemon_token}" \
-                and t != cfg.daemon_token:
+                and not hmac.compare_digest(t.encode(), image_key(cfg.daemon_token).encode()):
             raise HTTPException(status_code=401, detail="Invalid or missing token.")
         # A strict pattern rather than resolving and checking the parent:
         # no separators, no dot-dot, png only. Nothing to get clever with.

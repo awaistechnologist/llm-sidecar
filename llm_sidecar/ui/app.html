@@ -494,7 +494,10 @@ async function http(path, opts = {}) {
 }
 const getJSON = async (p) => (await http(p)).json();
 const postJSON = async (p, body, signal) => (await http(p, { method: "POST", body: JSON.stringify(body), signal })).json();
-const imgSrc = (url) => token ? url + (url.includes("?") ? "&" : "?") + "t=" + encodeURIComponent(token) : url;
+// An <img> cannot send the token, and it does not belong in an address: this
+// key opens the pictures and nothing else.
+let imageKey = store.get("sc.imageKey", "");
+const imgSrc = (url) => imageKey ? url + (url.includes("?") ? "&" : "?") + "t=" + encodeURIComponent(imageKey) : url;
 
 function askToken() {
   return new Promise((resolve) => {
@@ -643,6 +646,11 @@ function engineSheet() {
 async function connect() {
   try {
     engines = await getJSON("/app/api/engines");
+    if (engines.image_key !== imageKey) {
+      imageKey = engines.image_key || "";
+      store.set("sc.imageKey", imageKey);
+      document.querySelectorAll("img[data-lb]").forEach((i) => { i.src = imgSrc(i.dataset.lb); });
+    }
     online = true;
     $("d-ver").textContent = "v" + engines.version + " · " + location.host.split(".")[0];
     $("drawer-host").textContent = location.hostname === "localhost" || location.hostname === "127.0.0.1" ? "this computer" : location.hostname.split(".")[0];
@@ -752,6 +760,7 @@ function receiptHTML(meta = {}) {
   let tag;
   if (id.startsWith("claude/")) tag = `<span class="tag sub">subscription</span>`;
   else if (id.startsWith("claude-api/")) tag = `<span class="tag cloud">${meta.cost ? "$" + meta.cost.toFixed(4) + " of credit" : "API credit"}</span>`;
+  else if (meta.by) tag = `<span class="tag">on ${esc(meta.by)}</span>`;
   else if (id.startsWith("local/")) tag = `<span class="tag">${esc(id.split("/")[1])} · local</span>`;
   else if (meta.local || id.startsWith("ollama/")) tag = `<span class="tag">on your Mac</span>`;
   else tag = `<span class="tag cloud">${meta.cost ? "$" + meta.cost.toFixed(meta.cost < 0.01 ? 4 : 3) : "free"}</span>`;
@@ -1026,7 +1035,11 @@ function hintText() {
     return p ? `${p.name} · ${p.measured_s ? "~" + Math.round(p.measured_s) + "s" : ""} on your Mac's GPU` : "On your Mac's GPU";
   }
   const l = engineLabel();
-  return settings.engine.kind === "local" ? "Private — this conversation never leaves your Mac" : l.sub;
+  if (settings.engine.kind !== "local") return l.sub;
+  // With a second Mac set up, a local model may answer from there.
+  const other = engines?.second_mac;
+  return other && (settings.engine.model || "").startsWith("local/")
+    ? `Runs on your own Macs — this one or ${other}` : "Private — this conversation never leaves your Mac";
 }
 function setMode(mode) {
   settings.mode = mode; saveSettings();
@@ -1157,7 +1170,7 @@ async function runChat() {
           if (j.model) ai.meta.model = j.model;
           const d = j.choices?.[0]?.delta?.content;
           if (d) { ai.text += d; renderLast(); }
-          if (j.x_sidecar) { ai.meta.cost = j.x_sidecar.cost_usd; ai.meta.local = j.x_sidecar.local; ai.meta.cached = j.x_sidecar.cached; }
+          if (j.x_sidecar) { ai.meta.cost = j.x_sidecar.cost_usd; ai.meta.local = j.x_sidecar.local; ai.meta.cached = j.x_sidecar.cached; ai.meta.by = j.x_sidecar.served_by; }
         }
       }
     }
@@ -1306,7 +1319,7 @@ async function runChatInner(signal) {
   const t0 = performance.now();
   const r = await postJSON("/v1/chat/completions", body, signal);
   ai.text = r.choices?.[0]?.message?.content || "";
-  ai.meta = { model: r.model, cost: r.x_sidecar?.cost_usd, local: r.x_sidecar?.local, cached: r.x_sidecar?.cached, seconds: (performance.now() - t0) / 1000 };
+  ai.meta = { model: r.model, cost: r.x_sidecar?.cost_usd, local: r.x_sidecar?.local, cached: r.x_sidecar?.cached, by: r.x_sidecar?.served_by, seconds: (performance.now() - t0) / 1000 };
 }
 
 function renderAttach() {

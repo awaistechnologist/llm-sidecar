@@ -96,6 +96,9 @@ def releases() -> list[dict]:
             section = m.group("name")
             current["sections"].setdefault(section, [])
             continue
+        if section and line[:1] in " \t" and line.strip() and current["sections"][section]:
+            # The rest of a bullet that was wrapped.
+            line = f"- {current['sections'][section].pop()} {line.strip()}"
         m = _BULLET_RE.match(line)
         if m and section:
             # Markdown emphasis is noise to a consumer reading this
@@ -134,7 +137,6 @@ def since(version: str | None = None, limit: int = 10) -> dict:
     else:
         newer = rels[:1]
 
-    newer = newer[:limit]
     actions = [
         {"version": r["version"], "item": item}
         for r in newer for item in r["action_required"]
@@ -143,7 +145,9 @@ def since(version: str | None = None, limit: int = 10) -> dict:
         "current": __version__,
         "asked_since": version or None,
         "behind_by": len(newer) if version else None,
-        "releases": newer,
+        # The count and the actions cover all of them, whatever is shown.
+        "releases": newer[:limit],
+        "not_shown": max(0, len(newer) - limit),
         "action_required": actions,
         "note": (
             f"{len(actions)} thing(s) need you to change something."

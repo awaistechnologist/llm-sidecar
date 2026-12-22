@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import getpass
 import json
-import os
 import platform
 import shutil
 import subprocess
@@ -42,16 +41,21 @@ SELF = [sys.executable, "-m", "llm_sidecar"]
 
 # MLX builds worth suggesting to someone whose local server has no chat
 # model, smallest first: (Hugging Face repo, GiB on disk, why). Every repo
-# was checked to exist; the three largest were run on an M3 Max 36 GB, and
-# the speeds are from those runs. A starting point, like hardware.SUGGESTIONS.
+# was checked to exist and all were run on an M3 Max 36 GB, where the speeds
+# are from: docs/local-model-benchmarks.md. A starting point, like hardware.SUGGESTIONS.
 MLX_SUGGESTIONS = [
-    ("mlx-community/Llama-3.2-3B-Instruct-4bit", 1.7, "tiny; fine for the fast tier and bulk work"),
-    ("mlx-community/Qwen3.5-4B-4bit", 2.9, "small and current; summarising and classifying"),
-    ("mlx-community/Qwen3.5-9B-4bit", 5.6, "the general-purpose choice for 16 GB"),
-    ("mlx-community/Qwen3.8-27B-4bit", 15.0, "strong and steady; dense, ~17 tok/s on an M3 Max"),
+    ("mlx-community/Qwen3.5-4B-4bit", 2.9, "the small one: labels, summaries, tools, pictures; not code. "
+                                           "~95 tok/s on an M3 Max"),
+    ("mlx-community/Qwen3.5-9B-4bit", 5.6, "the general-purpose choice for 16 GB; ~55 tok/s on an M3 Max"),
+    ("mlx-community/gemma-4-26b-a4b-it-4bit", 14.3, "the all-rounder for 24 GB: a fraction is active, "
+                                                    "~85 tok/s on an M3 Max"),
+    ("mlx-community/Qwen3.8-27B-4bit", 15.0, "for hard jobs you leave running; as good as the bigger ones, "
+                                             "but ~17 tok/s on an M3 Max"),
     ("mlx-community/Qwen3.6-35B-A3B-4bit", 19.0, "the best all-rounder for 32-48 GB: 3B active, "
-                                                  "~85 tok/s on an M3 Max"),
+                                                  "~115 tok/s on an M3 Max"),
 ]
+# Offered, but not as the one to start with where a faster equal fits.
+SLOW = {"mlx-community/Qwen3.8-27B-4bit"}
 MLX_EMBED = ("mlx-community/embeddinggemma-300m-4bit", 0.2)
 OLLAMA_EMBED = ("nomic-embed-text", 0.3)
 
@@ -295,7 +299,7 @@ def _pick_suggestion(rows: list[dict]) -> dict | None:
     times as fast and was measured leaving 6 to 9 GiB free. A fifth is what
     separates "runs beside a browser" from "runs alone"."""
     best = [r for r in rows if _roomy(r)] or [r for r in rows if r["verdict"] == "tight"]
-    return max(best, key=lambda r: r["size_gib"]) if best else None
+    return max(best, key=lambda r: (r["name"] not in SLOW, r["size_gib"])) if best else None
 
 
 def step_models(ui: UI, cfg: Config, hw: dict) -> list[dict]:

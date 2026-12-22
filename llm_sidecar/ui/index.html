@@ -520,10 +520,14 @@ async function raw(path, options = {}) {
   const res = await fetch(path, Object.assign({}, options, { headers }));
 
   if (res.status === 401) {
-    const entered = prompt("This daemon requires a token (LLM_SIDECAR_TOKEN):");
-    if (!entered) throw new Error("Authentication required.");
-    token = entered;
-    sessionStorage.setItem("llm_sidecar_token", token);
+    // The page asks for several things at once. Only the first refusal asks
+    // for the token; the others were sent before it was known.
+    if (headers["Authorization"] === (token ? "Bearer " + token : undefined)) {
+      const entered = prompt("This daemon requires a token (LLM_SIDECAR_TOKEN):");
+      if (!entered) throw new Error("Authentication required.");
+      token = entered;
+      sessionStorage.setItem("llm_sidecar_token", token);
+    }
     return raw(path, options);
   }
   if (!res.ok) {
@@ -766,9 +770,14 @@ const PROVIDERS = [
 function modelGroups(data) {
   // Local servers are named by the user, so their groups are made from the
   // data and placed after Ollama.
+  const names = data.filter((m) => m.resolves_to);
+  const stays = names.length
+    ? '<optgroup label="Stays on this computer">' + names.map((m) =>
+        `<option value="${esc(m.id)}">${esc(m.id)} (${esc(m.resolves_to)})</option>`).join("") + "</optgroup>"
+    : "";
   const servers = [...new Set(data.filter((m) => m.local_server).map((m) => m.owned_by))]
     .map((name) => [name, `Local server (${name}) · free`, true]);
-  return [PROVIDERS[0], ...servers, ...PROVIDERS.slice(1)].map(([owner, label, isServer]) => {
+  return stays + [PROVIDERS[0], ...servers, ...PROVIDERS.slice(1)].map(([owner, label, isServer]) => {
     // local_server is compared too: a server may be named like a provider.
     const items = data.filter((m) => m.owned_by === owner && !!m.local_server === !!isServer);
     return items.length
@@ -835,6 +844,7 @@ function addMessage(role, text, receipt) {
 
 function receiptFor(x) {
   const bits = [x.model];
+  if (x.served_by) bits.push("on " + x.served_by);
   if (x.cached) bits.push("cached");
   else if (x.latency_s) bits.push(x.latency_s.toFixed(1) + "s");
   if (x.tokens) bits.push(x.tokens.toLocaleString() + " tok");
@@ -889,9 +899,9 @@ async function sendChat() {
           try { chunk = JSON.parse(payload); } catch (_) { continue; }
           used = chunk.model || used;
           // The final frame carries the receipt and has no choices.
-          if (chunk.usage) {
+          if (chunk.usage || chunk.x_sidecar) {
             tally = Object.assign(
-              { tokens: chunk.usage.total_tokens }, chunk.x_sidecar || {});
+              { tokens: (chunk.usage || {}).total_tokens }, chunk.x_sidecar || {});
           }
           const delta = (chunk.choices?.[0]?.delta || {}).content;
           if (delta) { answer += delta; body.textContent = answer; }

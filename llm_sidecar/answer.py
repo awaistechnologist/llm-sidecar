@@ -162,24 +162,35 @@ def answer_question(
         )
 
     used = []
-    for n in parsed.get("sources_used") or []:
-        try:
-            i = int(n)
-        except (TypeError, ValueError):
+    cited = parsed.get("sources_used")
+    cited = cited if isinstance(cited, list) else [cited] if cited else []
+    for n in cited:
+        # int() would make source 1 of true and of 1.5.
+        if isinstance(n, str) and n.strip().isdecimal():
+            n = int(n)
+        if not isinstance(n, int) or isinstance(n, bool):
             continue
+        i = n
         if 1 <= i <= len(docs):
             used.append(docs[i - 1]["url"])
 
     return Answer(
         question=question,
         text=str(parsed.get("answer") or "").strip(),
-        grounded=bool(parsed.get("answered")),
+        # Citing only pages that do not exist is not citing any.
+        grounded=_yes(parsed.get("answered")) and (bool(used) or not cited),
         # Fall back to everything consulted when the model cited nothing, so a
         # grounded answer is never presented without any provenance at all.
         sources=used or [d["url"] for d in docs],
         caveat=str(parsed.get("caveat") or "").strip(),
         model=completion.model,
     )
+
+
+def _yes(value) -> bool:
+    """A model sometimes writes "false" where it should write false, and any
+    text counts as true."""
+    return value is True or (isinstance(value, str) and value.strip().lower() == "true")
 
 
 OPENROUTER_SYSTEM = """You answer questions using the web results available to you.
@@ -252,7 +263,7 @@ def _answer_via_openrouter(question: str, sidecar, model, tier, max_sources) -> 
     return Answer(
         question=question,
         text=str(parsed.get("answer") or "").strip(),
-        grounded=bool(parsed.get("answered")) and bool(sources),
+        grounded=_yes(parsed.get("answered")) and bool(sources),
         sources=sources,
         model=completion.model,
         caveat=f"{caveat} {billed}".strip(),

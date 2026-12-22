@@ -24,7 +24,7 @@ from typing import AsyncIterator, Iterable
 
 import httpx
 
-from . import local, private
+from . import cluster, local, macs, private, split
 from .config import Config
 from .types import Completion, SidecarError, Usage
 
@@ -49,7 +49,7 @@ class UpstreamError(RuntimeError):
     code turned that into an empty completion recorded as a success — the
     caller got "" and no rotation happened, because nothing had raised."""
 
-    def __init__(self, message: str, status: int = 0):
+    def __init__(self, message: str, status: int | None = 0):
         super().__init__(message)
         self.status = status
 
@@ -114,7 +114,7 @@ REQUEST_FIELDS = (
     "tools", "tool_choice", "parallel_tool_calls",
     "stop", "seed", "top_p", "top_k", "min_p",
     "presence_penalty", "frequency_penalty", "repetition_penalty",
-    "logprobs", "top_logprobs",
+    "logprobs", "top_logprobs", "logit_bias",
     "reasoning_effort", "enable_thinking", "chat_template_kwargs",
 )
 
@@ -183,13 +183,14 @@ def build_messages(
     return out
 
 
-def _no_think(model: str, config: Config, extra: dict | None = None) -> dict:
+def _no_think(model: str, config: Config, extra: dict | None = None,
+              place: macs.Place | None = None) -> dict:
     """Payload fields asking a local thinking model to answer directly.
     None when the caller has said what it wants: its word is the later one."""
     if extra and any(k in extra for k in local.NO_THINK):
         return {}
     if local.is_server_model(model):
-        return local.no_think_fields(model, config)
+        return macs.no_think_fields(model, config, place)
     if model.startswith(OLLAMA_PREFIX) and not config.ollama_thinking:
         return {"reasoning_effort": "none"}
     return {}
@@ -213,6 +214,9 @@ def _raise_for_body(data: dict, model: str) -> None:
         raise UpstreamError(f"{model}: {message}", status=status if isinstance(status, int) else 0)
     if not data.get("choices"):
         raise UpstreamError(f"{model}: response contained no choices")
+    first = data["choices"][0] if isinstance(data["choices"], list) else None
+    if not isinstance(first, dict) or not isinstance(first.get("message"), dict):
+        raise UpstreamError(f"{model}: response contained no message")
 
 
 def _usage_from(raw: dict, is_local: bool) -> Usage:
@@ -223,6 +227,13 @@ def _usage_from(raw: dict, is_local: bool) -> Usage:
         total_tokens=raw.get("total_tokens", 0),
         cost_usd=0.0 if is_local else (raw.get("cost") or 0.0),
     )
+
+
+def _shares_with_exo(model: str, config: Config, at: macs.Place | None, inner: bool) -> bool:
+    """Whether this request competes with EXO for memory, or is for it: the
+    outermost call for a local server's model where EXO is set up."""
+    return (at is None and not inner and local.is_server_model(model)
+            and cluster.server(config) is not None)
 
 
 def complete(
@@ -238,6 +249,8 @@ def complete(
     extra: dict | None = None,
     _placed: bool = False,
     _bare: bool = False,
+    _at: macs.Place | None = None,
+    _shared: bool = False,
 ) -> Completion:
     """One blocking completion, retrying transient throttling with backoff.
 
@@ -272,7 +285,32 @@ def complete(
             response_format=response_format,
         )
 
-    url, wire_model, headers = _route(model, config)
+    if _shares_with_exo(model, config, _at, _shared or _placed or _bare):
+        def ask() -> Completion:
+            return complete(messages, model, config, max_tokens=max_tokens, temperature=temperature,
+                            web=web, web_results=web_results, retry_on_throttle=retry_on_throttle,
+                            response_format=response_format, extra=extra, _shared=True)
+        try:
+            return ask()
+        except Exception as e:
+            if isinstance(e, httpx.ConnectError) and (known := cluster.down(model, config)):
+                raise known from e
+            if not cluster.freed_for(e, model, config):
+                raise
+        return ask()
+
+    if _at is None:
+        place = macs.first(model, config, split.tokens(messages, max_tokens, extra))
+        if place is not None:
+            return _complete_on_a_mac(
+                place, messages, model, config, retry_on_throttle, max_tokens=max_tokens,
+                temperature=temperature, web=web, web_results=web_results,
+                response_format=response_format, extra=extra)
+
+    url, wire_model, headers = _at.route if _at else _route(model, config)
+    if _at and _at.split:
+        extra = split.in_its_words(extra)
+    send = macs.post if _at and _at.remote else httpx.post
     is_local = local.is_local(model)
     payload = {
         "model": wire_model,
@@ -288,7 +326,7 @@ def complete(
         payload["response_format"] = response_format
     # `_bare` is the retry after a refusal: the same call without them.
     if not _bare:
-        payload.update(_no_think(model, config, extra))
+        payload.update(_no_think(model, config, extra, _at))
     payload.update(extra or {})
     if web and not is_local:
         payload["plugins"] = [{"id": WEB_PLUGIN_ID, "max_results": web_results}]
@@ -302,7 +340,8 @@ def complete(
     started = time.time()
     for attempt in range(len(delays) + 1):
         try:
-            r = httpx.post(url, json=payload, headers=headers, timeout=config.request_timeout)
+            r = local.after_unload(model, lambda: send(url, json=payload, headers=headers,
+                                                 timeout=config.request_timeout))
             r.raise_for_status()
             data = r.json()
             _raise_for_body(data, model)
@@ -316,7 +355,9 @@ def complete(
                 # back as), so an auto-picked request moves to another model.
                 raise UpstreamError(
                     f"{model}: used all {max_tokens} tokens thinking and gave no answer; "
-                    "raise max_tokens", status=0)
+                    "raise max_tokens", status=None)    # the same on any Mac
+            if _at and _at.split and _half_gone(data.get("usage")):
+                raise UpstreamError(f"{model}: {_HALF_GONE}", status=502)
             if _bare:
                 local.remember_plain(model)
             return Completion(
@@ -328,6 +369,7 @@ def complete(
                 tool_calls=message.get("tool_calls") or [],
                 finish_reason=choice.get("finish_reason") or "stop",
                 reasoning=message.get("reasoning_content") or message.get("reasoning") or "",
+                served_by=_at.who if _at else "",
             )
         except (httpx.HTTPStatusError, UpstreamError) as e:
             if isinstance(e, UpstreamError):
@@ -347,7 +389,7 @@ def complete(
                                 temperature=temperature, web=web, web_results=web_results,
                                 retry_on_throttle=retry_on_throttle,
                                 response_format=response_format, extra=extra, _placed=True,
-                                _bare=_bare)
+                                _bare=_bare, _at=_at)
             if local.is_server_model(model) and local.refused_extras(model, payload, status):
                 # Perhaps a strict server rejecting the no-think fields.
                 # Once more without them.
@@ -355,9 +397,49 @@ def complete(
                                 temperature=temperature, web=web, web_results=web_results,
                                 retry_on_throttle=retry_on_throttle,
                                 response_format=response_format, extra=_plain(extra),
-                                _placed=_placed, _bare=True)
+                                _placed=_placed, _bare=True, _at=_at)
             raise
     raise AssertionError("unreachable")  # loop always returns or raises
+
+
+def _complete_on_a_mac(place: macs.Place, messages: Messages, model: str, config: Config,
+                       retry_on_throttle: bool, **kwargs) -> Completion:
+    """complete(), with a second Mac to choose from and to fall back on."""
+    def run(at: macs.Place, retry: bool) -> Completion:
+        if at.why:
+            logger.info(f"{model} → {at.label}: {at.why}")
+        with macs.in_use(at):
+            return complete(messages, model, config, retry_on_throttle=retry, _at=at, **kwargs)
+
+    try:
+        # No backoff on the first try: the other Mac is a better use of the
+        # wait than asking a full one again.
+        return run(place, False)
+    except Exception as e:
+        if not macs.should_move(e, place):
+            raise
+        failed = e
+    other = macs.other(model, config, place)
+    if other is None:
+        if retry_on_throttle and isinstance(failed, httpx.HTTPStatusError) \
+                and failed.response.status_code in RETRYABLE_STATUS:
+            return run(place, True)
+        raise macs.explain(failed, model, config, place) from failed
+    try:
+        return run(other, retry_on_throttle)
+    except Exception as e:
+        if not macs.should_move(e, other):
+            raise
+        raise macs.explain(failed, model, config, place, then=e) from e
+
+
+_HALF_GONE = "the other Mac's half stopped before the reply was finished. Ask again"
+
+
+def _half_gone(usage: dict | None) -> bool:
+    """oMLX ends a reply with "stop" when the other half of a split dies. The
+    length of the prompt comes with a real ending only, and is 0 without."""
+    return isinstance(usage, dict) and usage.get("prompt_tokens") == 0
 
 
 async def stream(
@@ -371,6 +453,8 @@ async def stream(
     extra: dict | None = None,
     _placed: bool = False,
     _bare: bool = False,
+    _at: macs.Place | None = None,
+    _shared: bool = False,
 ) -> AsyncIterator[dict]:
     """Yield {"type": "token", "text": ...} then a final {"type": "usage", ...}.
 
@@ -397,7 +481,39 @@ async def stream(
             yield event
         return
 
-    url, wire_model, headers = _route(model, config)
+    if _shares_with_exo(model, config, _at, _shared or _placed or _bare):
+        for last in (False, True):
+            started = False
+            try:
+                async for event in stream(messages, model, config, max_tokens=max_tokens,
+                                          temperature=temperature, client=client,
+                                          response_format=response_format, extra=extra, _shared=True):
+                    started = True
+                    yield event
+                return
+            except Exception as e:
+                if isinstance(e, httpx.ConnectError) and not started:
+                    known = await asyncio.to_thread(cluster.down, model, config)
+                    if known:
+                        raise known from e
+                if started or last or not await asyncio.to_thread(cluster.freed_for, e, model, config):
+                    raise
+
+    if _at is None:
+        # Off the event loop: it asks both servers what they are doing.
+        place = await asyncio.to_thread(macs.first, model, config,
+                                        split.tokens(messages, max_tokens, extra))
+        if place is not None:
+            async for event in _stream_on_a_mac(
+                    place, messages, model, config, max_tokens=max_tokens,
+                    temperature=temperature, client=client,
+                    response_format=response_format, extra=extra):
+                yield event
+            return
+
+    url, wire_model, headers = _at.route if _at else _route(model, config)
+    if _at and _at.split:
+        extra = split.in_its_words(extra)
     is_local = local.is_local(model)
     payload = {
         "model": wire_model,
@@ -405,7 +521,7 @@ async def stream(
         "temperature": temperature,
         "max_tokens": max_tokens,
         "stream": True,
-        **({} if _bare else _no_think(model, config, extra)),
+        **({} if _bare else _no_think(model, config, extra, _at)),
         **(extra or {}),
         # OpenRouter only reports usage on a streamed response if asked.
         "stream_options": {"include_usage": True},
@@ -413,13 +529,23 @@ async def stream(
     if response_format:
         payload["response_format"] = response_format
 
-    owns_client = client is None
+    if _at and _at.remote:
+        # Its own client, which notices a pulled cable: see macs.
+        client = macs.async_client(config.request_timeout)
+        owns_client = True
+    else:
+        owns_client = client is None
     client = client or httpx.AsyncClient(timeout=config.request_timeout)
     delays = config.retry_delays
+    until = time.time() + local.UNLOAD_WAIT
 
     try:
-        for attempt in range(len(delays) + 1):
-            emitted = False
+        attempt = 0
+        while True:
+            emitted = ended = anything = gone = False
+            # How a split ended is known only from its token count, which can
+            # come before or after the word that it finished.
+            held: dict | None = {} if _at and _at.split else None
             try:
                 async with client.stream("POST", url, json=payload, headers=headers) as resp:
                     if resp.status_code >= 400:
@@ -429,18 +555,29 @@ async def stream(
                     if _bare:
                         local.remember_plain(model)
                     async for line in resp.aiter_lines():
-                        if not line.startswith("data: "):
+                        if not line.startswith("data:"):    # the space after it is optional
                             continue
-                        chunk = line[6:].strip()
+                        chunk = line[5:].strip()
+                        if not chunk:
+                            continue
                         if chunk == "[DONE]":
+                            ended = True
                             break
                         try:
                             data = json.loads(chunk)
                         except json.JSONDecodeError:
-                            continue
+                            data = None
+                        if not isinstance(data, dict):
+                            # Skipped, the reply would be missing a piece and look whole.
+                            raise UpstreamError(f"{model}: part of the reply could not be read")
+                        if data.get("error"):
+                            _raise_for_body(data, model)
 
                         choices = data.get("choices") or []
                         if choices:
+                            if not isinstance(choices, list) or not isinstance(choices[0], dict):
+                                raise UpstreamError(f"{model}: part of the reply could not be read")
+                            anything = True
                             delta = choices[0].get("delta") or {}
                             thought = delta.get("reasoning_content") or delta.get("reasoning")
                             if thought:
@@ -453,12 +590,29 @@ async def stream(
                                 emitted = True
                                 yield {"type": "tool_calls", "delta": delta["tool_calls"]}
                             if choices[0].get("finish_reason"):
-                                yield {"type": "finish", "reason": choices[0]["finish_reason"]}
+                                ended = True
+                                finish = {"type": "finish", "reason": choices[0]["finish_reason"]}
+                                if held is None:
+                                    yield finish
+                                else:
+                                    held["finish"] = finish
                         if data.get("usage"):
-                            yield {
-                                "type": "usage",
-                                "usage": _usage_from(data["usage"], is_local),
-                            }
+                            usage = {"type": "usage", "usage": _usage_from(data["usage"], is_local)}
+                            if held is None:
+                                yield usage
+                            else:
+                                held["usage"] = usage
+                                gone = _half_gone(data["usage"])
+                if not ended:
+                    # Or half an answer would pass for a whole one.
+                    raise UpstreamError(f"{model}: the reply stopped before it was finished")
+                if not anything:
+                    raise UpstreamError(f"{model}: the reply was empty")
+                if gone:
+                    raise UpstreamError(f"{model}: {_HALF_GONE}")
+                for kind in ("finish", "usage"):
+                    if held and kind in held:
+                        yield held[kind]
                 return
             except httpx.HTTPStatusError as e:
                 status = e.response.status_code if e.response is not None else 0
@@ -466,6 +620,11 @@ async def stream(
                     wait = _retry_delay(e.response, delays[attempt])
                     logger.warning(f"{model} → HTTP {status}, retrying stream in {wait}s")
                     await asyncio.sleep(wait)
+                    attempt += 1
+                    continue
+                if local.is_server_model(model) and local.unloading(e.response) \
+                        and not emitted and time.time() < until:
+                    await asyncio.sleep(local.UNLOAD_POLL)
                     continue
                 if not emitted and not _placed and local.is_server_model(model) \
                         and local.needs_instance(e.response):
@@ -475,7 +634,7 @@ async def stream(
                     async for event in stream(messages, model, config, max_tokens=max_tokens,
                                               temperature=temperature, client=client,
                                               response_format=response_format, extra=extra,
-                                              _placed=True, _bare=_bare):
+                                              _placed=True, _bare=_bare, _at=_at):
                         yield event
                     return
                 if not emitted and local.is_server_model(model) \
@@ -486,10 +645,53 @@ async def stream(
                                               temperature=temperature, client=client,
                                               response_format=response_format,
                                               extra=_plain(extra),
-                                              _placed=_placed, _bare=True):
+                                              _placed=_placed, _bare=True, _at=_at):
                         yield event
                     return
                 raise
     finally:
         if owns_client:
             await client.aclose()
+
+
+async def _stream_on_a_mac(place: macs.Place, messages: Messages, model: str, config: Config,
+                           **kwargs) -> AsyncIterator[dict]:
+    """stream(), with a second Mac to choose from and to fall back on.
+
+    Only until the first event: after that the reader has part of an answer
+    and a second one would be glued to it."""
+    failed: Exception | None = None
+    tried = place
+    for last in (False, True):
+        started = told = False
+        if place.why:
+            logger.info(f"{model} → {place.label}: {place.why}")
+        try:
+            with macs.in_use(place):
+                async for event in stream(messages, model, config, _at=place, **kwargs):
+                    started = True
+                    # On both: a server need not count tokens.
+                    if event["type"] in ("usage", "finish") and place.who:
+                        event, told = {**event, "served_by": place.who}, True
+                    yield event
+                if place.who and not told:
+                    yield {"type": "finish", "reason": "stop", "served_by": place.who}
+            return
+        except Exception as e:
+            if not macs.should_move(e, place):
+                raise
+            if started:
+                if place.remote:
+                    raise macs.SecondMacError(
+                        f"{place.server.name} disconnected before the reply finished. "
+                        "Ask again to run it on this Mac.") from e
+                raise
+            if last:
+                raise await asyncio.to_thread(
+                    macs.explain, failed, model, config, tried, e) from e
+            failed = e
+        other = await asyncio.to_thread(macs.other, model, config, place)
+        if other is None:
+            raise await asyncio.to_thread(
+                macs.explain, failed, model, config, place) from failed
+        place = other

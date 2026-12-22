@@ -133,6 +133,15 @@ def embed(texts: list[str], config: Config, model: str | None = None,
     if len(texts) > MAX_BATCH:
         raise SidecarError(f"{len(texts)} texts; the limit is {MAX_BATCH} per call.")
 
+    from . import choices
+    if model in choices.ALIASES:
+        # The names stand for chat models; what they promise holds here too.
+        with private.local_only():
+            return embed(texts, config, None, allow_chat_model, task)
+    if model and "/" not in model:
+        raise SidecarError(f"{model!r} is not an embedding model id. Leave `model` out for the "
+                           "one installed here, or give a full id such as ollama/nomic-embed-text.")
+
     dedicated = True
     if model is None:
         model, dedicated = pick_model(config, allow_chat_model=allow_chat_model)

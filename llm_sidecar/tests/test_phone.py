@@ -262,7 +262,11 @@ def test_with_a_token_an_image_can_be_fetched_by_query(cfg):
     c = client(cfg)
     assert c.get("/app/images/a.png").status_code == 401
     assert c.get("/app/images/a.png?t=wrong").status_code == 401
-    assert c.get("/app/images/a.png?t=s3cret").status_code == 200
+    # The token itself does not belong in an address.
+    assert c.get("/app/images/a.png?t=s3cret").status_code == 401
+    key = c.get("/app/api/engines", headers={"Authorization": "Bearer s3cret"}).json()["image_key"]
+    assert "s3cret" not in key and c.get(f"/app/images/a.png?t={key}").status_code == 200
+    assert c.get("/status", headers={"Authorization": f"Bearer {key}"}).status_code == 401
     assert c.get("/app/images/a.png", headers={"Authorization": "Bearer s3cret"}).status_code == 200
     # Only image files take the token that way.
     assert c.get("/app/api/gallery?t=s3cret").status_code == 401

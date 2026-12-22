@@ -13,7 +13,7 @@ import time
 
 import httpx
 
-from . import catalogue, local, picker, private
+from . import catalogue, local, macs, picker, private
 from .config import Config
 from .types import SidecarError
 
@@ -45,7 +45,9 @@ def _general(config: Config) -> str | None:
         pinned = config.tier_model(tier)
         if pinned and local.is_local(pinned):
             return pinned
-    return next(iter(installed(config)), None)
+    have = installed(config)
+    chosen = {macs._tail(r) for r in config.chosen_models or []}
+    return next((m for m in have if macs._tail(m) in chosen), next(iter(have), None))
 
 
 def _identity(model: str) -> tuple[str, str]:

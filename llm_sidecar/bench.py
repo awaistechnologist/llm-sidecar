@@ -24,11 +24,12 @@ import json
 import logging
 import time
 import uuid
+from dataclasses import replace
 from pathlib import Path
 
 import httpx
 
-from . import client, local
+from . import client, local, split
 from .config import Config
 
 logger = logging.getLogger("llm_sidecar.bench")
@@ -180,6 +181,15 @@ def run_one(model: str, config: Config, quick: bool = False) -> dict:
     """Benchmark one model and save the result. `quick` measures load and
     writing speed only. Always returns a row; a model that could not be
     run has an `error` in it and nothing is saved."""
+    # The numbers describe this Mac, so nothing may run on the second one.
+    config = replace(config, second_mac={})
+    if local.is_server_model(model):
+        srv = local.server(config, local.split(model)[0])
+        away = split.leaves_this_mac(srv, local.split(model)[1]) if srv is not None else False
+        if away:
+            return {"error": "it is split across two Macs, and this measures one"}
+        if away is None:
+            return {"error": f"{srv.name} did not say whether it runs here or split across two Macs"}
     was_loaded = _is_loaded(model, config)
     row: dict = {"at": int(time.time())}
     try:
@@ -234,5 +244,5 @@ def targets(config: Config, names: list[str] | None = None, everything: bool = F
         return list(names)
     from . import catalogue, hardware
     return [r["id"] for r in hardware.advise(config)
-            if not catalogue.is_specialised(r["id"])
+            if not catalogue.is_specialised(r["id"]) and not r["id"].endswith(split.SUFFIX)
             and (everything or r["verdict"] in ("fits", "tight"))]

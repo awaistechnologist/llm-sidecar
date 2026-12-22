@@ -27,6 +27,10 @@ from .types import SidecarError
 
 HEADER = "x-sidecar-local-only"
 _flag: contextvars.ContextVar[bool] = contextvars.ContextVar("llm_sidecar_local_only", default=False)
+# Less than the rule above: the model must be on this machine, but looking
+# something up on the web is allowed. What the names `local`, `local-alt` and
+# `local-code` mean where the operation is itself a web search.
+_model_here: contextvars.ContextVar[bool] = contextvars.ContextVar("llm_sidecar_model_here", default=False)
 
 
 class LocalOnlyError(SidecarError):
@@ -35,6 +39,17 @@ class LocalOnlyError(SidecarError):
 
 def active() -> bool:
     return _flag.get()
+
+
+def model_here() -> bool:
+    """Whether this request's model must run on this machine. True under the
+    full rule as well."""
+    return _flag.get() or _model_here.get()
+
+
+def require_model_here() -> None:
+    """As require(), for the model alone."""
+    _model_here.set(True)
 
 
 def require() -> None:
@@ -50,6 +65,24 @@ def local_only(on: bool = True):
         yield
     finally:
         _flag.reset(token)
+
+
+async def stream(events, on: bool):
+    """The events of an async generator, with every step of it under the rule
+    when `on`. Setting the rule around the whole loop would leave it set in
+    the caller between two events; checking it only beforehand leaves the
+    generator, which has not started yet, without it."""
+    try:
+        while True:
+            with local_only(on):
+                try:
+                    event = await anext(events)
+                except StopAsyncIteration:
+                    return
+            yield event
+    finally:
+        with local_only(on):
+            await events.aclose()
 
 
 def forbid(what: str) -> None:
@@ -80,6 +113,9 @@ def _proxied(url: str) -> bool:
     return not proxy_bypass_environment(urlparse(url if "//" in url else f"//{url}").netloc)
 
 
+_PROXY = "a proxy is set for this address (add it to NO_PROXY)"
+
+
 def why_not(model: str, config: Config) -> str | None:
     """Why calling `model` would leave this machine, or None if it would not."""
     from . import catalogue, local
@@ -88,6 +124,8 @@ def why_not(model: str, config: Config) -> str | None:
         url = config.ollama_host
         if not _loopback(url):
             return f"Ollama is configured at {url}, not on this machine"
+        if _proxied(url):
+            return _PROXY
         name = model[len(local.OLLAMA_PREFIX):]
         # Ollama can serve a model that runs on ollama.com behind the same
         # local address.
@@ -98,7 +136,7 @@ def why_not(model: str, config: Config) -> str | None:
         if not installed:
             return "Ollama could not be asked whether it runs here"
         if any(m.get("remote_host") for m in installed
-               if m.get("name") in (name, f"{name}:latest")):
+               if str(m.get("name")).removesuffix(":latest") == name.removesuffix(":latest")):
             return "it is an Ollama cloud model"
     elif local.is_server_model(model):
         try:
@@ -108,14 +146,21 @@ def why_not(model: str, config: Config) -> str | None:
         url = srv.url
         if not srv.on_this_machine:
             return f"the server {srv.name!r} is at {url}, not on this machine"
+        if _proxied(url):
+            return _PROXY       # before it is asked anything, with its key
         # EXO answers locally and may run the model across other machines.
         if local.is_cluster(srv):
             return (f"{srv.name!r} may use other machines (EXO), or did not answer "
                     "when asked")
+        # Nor does oMLX keep a prompt here for a model split across Macs.
+        from . import split
+        elsewhere = split.leaves_this_mac(srv, local.split(model)[1])
+        if elsewhere:
+            return "it is split across two Macs"
+        if elsewhere is None:
+            return f"{srv.name!r} did not say whether it runs here or split across two Macs"
     else:
         return "it is a cloud model"
-    if _proxied(url):
-        return "a proxy is set for this address (add it to NO_PROXY)"
     return None
 
 
@@ -134,5 +179,10 @@ def check_messages(messages: list[dict]) -> None:
 
 
 def check_model(model: str, config: Config) -> None:
-    if active() and (why := why_not(model, config)):
+    from . import choices
+    if model in choices.ALIASES:
+        # Resolved long before this. Anything unknown goes to the cloud, and
+        # these names promise the opposite.
+        raise LocalOnlyError(f"{model} was not resolved to a model on this machine.")
+    if model_here() and (why := why_not(model, config)):
         raise LocalOnlyError(f"local_only: {model} was refused: {why}.")

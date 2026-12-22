@@ -12,6 +12,9 @@
     llm-sidecar pull NAME        # download a model (Ollama tag or Hugging Face repo)
     llm-sidecar bench            # measure them: load time, speed, tool calling
     llm-sidecar local            # local servers (oMLX, LM Studio…): list, detect, add
+    llm-sidecar mac choose       # pick models once, for both Macs
+    llm-sidecar mac split NAME   # have both Macs share a model neither has room for
+    llm-sidecar mac              # a second Mac running oMLX, for when this one is full
     llm-sidecar usage            # what you have spent
     llm-sidecar sum FILE         # summarise a file
     llm-sidecar searxng install  # run SearXNG natively at login, for better search
@@ -23,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 
 
@@ -55,6 +59,8 @@ def _status() -> int:
         state = (f"{srv['models']} models" + (f", {srv['loaded']} in memory" if srv["loaded"] else "")
                  if srv["running"] else "not running")
         print(f"local server   : {srv['name']} · {srv['url']} · {state}")
+    if s.get("second_mac"):
+        print(f"second Mac     : {s['second_mac']['message']}")
     cc = s.get("claude_cli") or {}
     if cc.get("enabled"):
         print(f"claude/ (CLI)  : on · {', '.join(cc.get('models') or []) or 'no binary found'}")
@@ -345,9 +351,145 @@ def _local(args) -> int:
     return 0
 
 
-def _tell_daemon(cfg, path: str, body: dict) -> bool:
+def _mac(args) -> int:
+    """A second Mac running oMLX: find it, add it, change it, see it."""
+    import getpass
+
+    from . import config as config_mod
+    from . import local, macs
+
+    cfg = config_mod.load()
+
+    def apply(spec: dict) -> bool:
+        before, cfg.second_mac = cfg.second_mac, spec
+        if spec and macs.second(cfg) is None:
+            cfg.second_mac = before
+            print("Not saved: a port is 1 to 65535, and a name is lower-case letters, digits, - and _.",
+                  file=sys.stderr)
+            return False
+        macs.forget()
+        print(f"Saved to {config_mod.save(cfg, only=('second_mac',))}")
+        if _tell_daemon(cfg, "/config/second-mac", {"second_mac": spec}):
+            print("Applied to the running daemon too.")
+        return True
+
+    if args.action == "find":
+        found = macs.find(args.port or macs.DEFAULT_PORT)
+        for f in found:
+            what = "oMLX is running" if f["omlx"] else "no oMLX answered"
+            print(f"{f['name'] or f['address']}   {f['address']}   {what}")
+            if f["omlx"]:
+                print(f"  llm-sidecar mac add {f['name'] or f['address']}")
+        if found:
+            return 0
+        cable = macs._mac_on_cable()
+        print(f"A {cable} is plugged in, but nothing answered over the cable. Check that it is awake\n"
+              "and that Thunderbolt Bridge is on in System Settings, Network, on both Macs."
+              if cable else "No Mac found on a cable.", file=sys.stderr)
+        print("By name instead: llm-sidecar mac add <its name>.local", file=sys.stderr)
+        return 1
+
+    current = dict(cfg.second_mac or {})
+    if args.action == "add":
+        host, port = macs.parse_host(args.host or "")
+        if not host:
+            print("Give the other Mac's name or address, e.g. llm-sidecar mac add other-mac.local\n"
+                  "To look on the cable: llm-sidecar mac find", file=sys.stderr)
+            return 1
+        name = (args.name or macs.DEFAULT_NAME).strip().lower()
+        if not local.NAME_RE.match(name) or name in cfg.local_servers:
+            print(f"{name!r} cannot be used: lower-case letters, digits, - and _, and not the name "
+                  "of a local server.", file=sys.stderr)
+            return 1
+        key = args.api_key
+        if key is None and sys.stdin.isatty():
+            key = getpass.getpass("API key of oMLX on that Mac (not shown): ").strip()
+        # The copy here that the second Mac stands in for.
+        pair = next((s.name for s in local.servers(cfg)
+                     if s.on_this_machine and s.name.startswith("omlx")), "omlx")
+        spec = {"name": name, "hosts": [host], "port": macs.DEFAULT_PORT if args.port is None and port is None else
+                port if args.port is None else args.port,
+                "use": args.use or "auto", "network": args.wifi == "on", "pairs_with": pair}
+        if args.split:
+            spec["split"] = args.split == "on"
+        if key:
+            spec["api_key"] = key
+        if local.server(cfg, pair) is None:
+            print("oMLX on this Mac is not added yet, so nothing is shared until it is:\n"
+                  "  llm-sidecar local add omlx http://127.0.0.1:8000")
+        if not apply(spec):
+            return 1
+    elif args.action == "remove" and cfg.second_mac:
+        # Before the check below, so that an entry that is no good can go too.
+        apply({})
+        return 0
+    elif args.action == "choose":
+        from . import choose, setup
+        ui = setup.UI("yes" if args.yes else "ask" if sys.stdin.isatty() else "check")
+
+        def save(c) -> None:
+            config_mod.save(c, only=("chosen_models",))
+            _tell_daemon(c, "/config/chosen-models", {"models": c.chosen_models})
+        try:
+            return choose.run(cfg, [n for n in (args.host, *args.more) if n], ui, save)
+        except KeyboardInterrupt:
+            print("\nStopped. A download on the other Mac carries on.", file=sys.stderr)
+            return 130
+    elif args.action == "split":
+        from . import setup, split
+        if not args.host:
+            print("Which model? One that both Macs have: llm-sidecar mac", file=sys.stderr)
+            return 1
+        ui = setup.UI("yes" if args.yes else "ask" if sys.stdin.isatty() else "check")
+        if args.off:
+            return split.take_down(cfg, args.host, ui)
+        return split.set_up(cfg, args.host, ui, args.ssh)
+    elif not macs.second(cfg):
+        print("No second Mac is set up. A second Mac running oMLX with the same model takes over\n"
+              "when this one is full, busy or not running it:\n\n"
+              "  llm-sidecar mac find                  # look on the cable\n"
+              "  llm-sidecar mac add other-mac.local   # by name")
+        return 0 if args.action == "status" else 1
+    elif args.action == "set":
+        if args.wifi:
+            current["network"] = args.wifi == "on"
+        if args.use:
+            current["use"] = args.use
+        if args.split:
+            current["split"] = args.split == "on"
+        if args.api_key:
+            current["api_key"] = args.api_key
+        if args.port is not None:
+            current["port"] = args.port
+        if current == cfg.second_mac:
+            print("Nothing to change: give --use, --split, --wifi, --api-key or --port.", file=sys.stderr)
+            return 1
+        if not apply(current):
+            return 1
+
+    s = macs.status(cfg)
+    if s["wifi"] and args.action in ("add", "set"):
+        print("Wi-Fi is allowed: prompts, replies and the API key then cross that network "
+              "unencrypted. Use it on a network you trust.")
+    print(f"\n{s['message']}")
+    print(f"  use {s['use']} · {'cable, then Wi-Fi or Ethernet' if s['wifi'] else 'cable only'}"
+          + (f" · {s['address']}" if s["address"] else ""))
+    for m in s["models"]:
+        both = m["name"] in s["shared"]
+        tags = ("on both Macs" if both else f"only there: local/{s['name']}/{m['name']}") \
+            + (", loaded" if m["loaded"] else "")
+        print(f"  {m['name']:<44} {m['size_bytes'] / 1024 ** 3:5.1f}G  {tags}")
+    for name in s["split"]:
+        print(f"  {name:<44} split across both, for when neither has room")
+    if s["state"] == "ready" and not s["shared"]:
+        print("  No model is on both Macs yet, so nothing moves by itself. Download the same one there.")
+    return 0 if s["state"] in ("ready", "off") else 1
+
+
+def _tell_daemon(cfg, path: str, body: dict) -> bool | None:
     """Apply a setting to a running daemon as well as the file, so a change
-    made here does not wait for a restart. False if no daemon answered."""
+    made here does not wait for a restart. None if no daemon answered, False
+    if one refused, which is said here."""
     import httpx
     from . import config as config_mod
 
@@ -356,10 +498,19 @@ def _tell_daemon(cfg, path: str, body: dict) -> bool:
         headers["Authorization"] = f"Bearer {cfg.daemon_token}"
     try:
         r = httpx.post(f"http://127.0.0.1:{cfg.daemon_port}{path}", json=body,
-                       headers=headers, timeout=3.0)
-        return r.status_code == 200
+                       headers=headers, timeout=3.0,
+                       trust_env=False)     # a proxy would be handed the key in it
     except httpx.HTTPError:
-        return False
+        return None
+    if r.status_code == 200:
+        return True
+    try:
+        why = str(r.json().get("detail") or "")
+    except (ValueError, AttributeError):
+        why = ""
+    print(f"! The running daemon did not take this (HTTP {r.status_code}{': ' + why if why else ''}). "
+          "It goes on with what it had until it is restarted.", file=sys.stderr)
+    return False
 
 
 def _allowances(args) -> int:
@@ -413,8 +564,10 @@ def _config(args) -> int:
             return 1
         cfg.openrouter_api_key = key
         if args.save:
-            path = config_mod.save(cfg, include_api_key=True)
+            path = config_mod.save(cfg, include_api_key=True, only=("openrouter_api_key",))
             print(f"Saved to {path}")
+            if _tell_daemon(cfg, "/config/api-key", {"key": key}):
+                print("Applied to the running daemon too.")
             print("  Plain text, readable by anything running as you.")
         else:
             print("Key accepted but NOT saved — this process is about to exit, "
@@ -430,7 +583,7 @@ def _config(args) -> int:
             print("Budget must be free, cheap or best.", file=sys.stderr)
             return 1
         cfg.default_budget = args.value
-        print(f"Saved to {config_mod.save(cfg)}")
+        print(f"Saved to {config_mod.save(cfg, only=('default_budget',))}")
         if _tell_daemon(cfg, "/config/budget", {"budget": args.value}):
             print("Applied to the running daemon too.")
         return 0
@@ -441,13 +594,8 @@ def _config(args) -> int:
             print("Use: llm-sidecar config tier fast|balanced|powerful <model id|auto>\n"
                   "  e.g. llm-sidecar config tier powerful claude/opus", file=sys.stderr)
             return 1
-        models = dict(cfg.models)
-        if model == "auto":
-            models.pop(tier, None)
-        else:
-            models[tier] = model
-        cfg.models = models
-        print(f"{tier} → {model}. Saved to {config_mod.save(cfg)}")
+        config_mod.pin(tier, "" if model == "auto" else model)
+        print(f"{tier} → {model}. Saved to {config_mod.CONFIG_FILE}")
         if _tell_daemon(cfg, "/config/tier", {"tier": tier, "model": "" if model == "auto" else model}):
             print("Applied to the running daemon too.")
         return 0
@@ -455,7 +603,7 @@ def _config(args) -> int:
     if args.action == "show":
         key = cfg.openrouter_api_key
         print(f"config file    : {config_mod.CONFIG_FILE}")
-        print(f"openrouter key : {'…' + key[-4:] if key else 'not set'}")
+        print(f"openrouter key : {config_mod.mask_key(key) or 'not set'}")
         print(f"budget         : {cfg.default_budget}")
         print(f"ollama         : {cfg.ollama_host}")
         from . import local
@@ -472,7 +620,10 @@ def _config(args) -> int:
     if args.action in ("claude-api-credit", "claude-api-reset-day"):
         try:
             if args.action == "claude-api-credit":
-                cfg.claude_api_monthly_credit_usd = max(0.0, float(args.value))
+                amount = float(args.value)
+                if not math.isfinite(amount):
+                    raise ValueError(args.value)
+                cfg.claude_api_monthly_credit_usd = max(0.0, amount)
             else:
                 cfg.claude_api_reset_day = min(31, max(1, int(args.value)))
         except ValueError:
@@ -542,10 +693,13 @@ def _config(args) -> int:
         cfg.openrouter_api_key = None
         # Explicit, because save() now preserves an on-disk key by default —
         # removing it has to be asked for, not implied.
-        config_mod.save(cfg, clear_api_key=True)
-        print("Key removed from the config file. Local models only.")
+        config_mod.save(cfg, clear_api_key=True, only=())
+        print("Key removed from the config file.")
+        told = _tell_daemon(cfg, "/config/api-key", {"key": ""})
+        if told:
+            print("Applied to the running daemon too.")
         print("  An OPENROUTER_API_KEY in your environment still wins over this.")
-        return 0
+        return 1 if told is False else 0
     return 2
 
 
@@ -791,6 +945,9 @@ def _summarise(args) -> int:
     except OSError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
+    except UnicodeDecodeError:
+        print(f"error: {args.file} is not UTF-8 text", file=sys.stderr)
+        return 1
     try:
         print(Sidecar().summarise(text, style=args.style, focus=args.focus))
     except Exception as e:
@@ -858,7 +1015,7 @@ def _verify(args) -> int:
 
     if args.json:
         print(json.dumps([r.__dict__ for r in results], indent=2))
-        return 0
+        return 1 if any(r.verdict == "contradicted" for r in results) else 0
 
     marks = {"supported": "✓", "contradicted": "✗", "unverified": "?", "not_a_claim": "—"}
     for r in results:
@@ -871,6 +1028,13 @@ def _verify(args) -> int:
     # Non-zero when something was actually contradicted, so this is usable in
     # a pipeline or a pre-commit hook.
     return 1 if any(r.verdict == "contradicted" for r in results) else 0
+
+
+def _positive(text: str) -> int:
+    n = int(text)
+    if n < 1:
+        raise argparse.ArgumentTypeError("must be 1 or more")
+    return n
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -937,6 +1101,28 @@ def main(argv: list[str] | None = None) -> int:
                     help="if the server wants one (saved in the config file, owner-only)")
     lo.add_argument("--thinking", action="store_true",
                     help="let the sidecar's own calls to this server think (off by default)")
+
+    mc = sub.add_parser("mac", help="a second Mac running oMLX, used when this one is full or busy")
+    mc.add_argument("action", nargs="?", default="status",
+                    choices=["status", "find", "add", "set", "remove", "choose", "split"])
+    mc.add_argument("host", nargs="?", default=None,
+                    help="for add: the other Mac's name or address, e.g. other-mac.local; "
+                         "for choose and split: a model")
+    mc.add_argument("more", nargs="*", help="for choose: more models")
+    mc.add_argument("--yes", action="store_true", help="for choose and split: do it without asking")
+    mc.add_argument("--off", action="store_true", help="for split: undo it")
+    mc.add_argument("--ssh", default=None, metavar="USER@HOST",
+                    help="for split: the login oMLX uses on the other Mac (default: its name)")
+    mc.add_argument("--split", choices=["on", "off"], default=None,
+                    help="for set: use models set up with `mac split` by itself (default on)")
+    mc.add_argument("--name", default=None, help="what to call it in model ids (default mac2)")
+    mc.add_argument("--api-key", default=None, dest="api_key",
+                    help="its oMLX key; asked for when left out (saved in the config file, owner-only)")
+    mc.add_argument("--port", type=int, default=None, help="its oMLX port (default 8000)")
+    mc.add_argument("--use", choices=["auto", "manual", "off"], default=None,
+                    help="auto: when it helps; manual: only for local/<name>/<model>; off")
+    mc.add_argument("--wifi", choices=["on", "off"], default=None,
+                    help="also use it over Wi-Fi or Ethernet when there is no cable (default off)")
 
     al = sub.add_parser("allowances",
                         help="what each provider has left: credit, free requests, usage windows")
@@ -1018,7 +1204,7 @@ def main(argv: list[str] | None = None) -> int:
     ask.add_argument("--model", default=None,
                      help="a model id, e.g. claude-api/haiku, ollama/llama3.2:3b "
                           "or local/omlx/<model>")
-    ask.add_argument("--max-tokens", type=int, default=1000, dest="max_tokens")
+    ask.add_argument("--max-tokens", type=_positive, default=1000, dest="max_tokens")
     ask.add_argument("-q", "--quiet", action="store_true", help="suppress the cost receipt")
 
     ans = sub.add_parser("answer", help="answer a question from live sources, with citations")
@@ -1061,6 +1247,8 @@ def main(argv: list[str] | None = None) -> int:
         return _allowances(args)
     if args.cmd == "local":
         return _local(args)
+    if args.cmd == "mac":
+        return _mac(args)
     if args.cmd == "code":
         from . import code, config as config_mod
         extra = [a for a in args.agent_args if a != "--"] if args.agent_args else []

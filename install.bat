@@ -16,7 +16,7 @@ echo.
 REM ---- Python -----------------------------------------------------------
 REM 3.11 is the floor: the codebase uses X ^| Y unions at runtime.
 set "PYTHON="
-for %%P in (python3.13 python3.12 python3.11 python) do (
+for %%P in (python3.14 python3.13 python3.12 python3.11 python) do (
     where %%P >nul 2>&1 && (
         %%P -c "import sys; raise SystemExit(0 if sys.version_info >= (3,11) else 1)" >nul 2>&1 && (
             if not defined PYTHON set "PYTHON=%%P"

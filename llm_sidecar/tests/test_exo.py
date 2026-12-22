@@ -10,6 +10,7 @@ import httpx
 import pytest
 
 from llm_sidecar import cli, client, hardware, local, picker
+from llm_sidecar import config as config_mod
 from llm_sidecar.config import Config
 from llm_sidecar.types import SidecarError
 
@@ -89,8 +90,9 @@ class Cluster:
 
 
 @pytest.fixture
-def exo(monkeypatch):
+def exo(monkeypatch, tmp_path):
     c = Cluster()
+    monkeypatch.setattr(config_mod, "CACHE_DIR", tmp_path)   # started instances are recorded there
     monkeypatch.setattr(httpx, "get", c.get)
     monkeypatch.setattr(httpx, "post", c.post)
     monkeypatch.setattr(httpx, "delete", c.delete)

@@ -20,10 +20,13 @@ from __future__ import annotations
 
 import json
 import logging
+import re
+import threading
 import time
 import uuid
 
 from pathlib import Path
+from urllib.parse import unquote_plus
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse, StreamingResponse
@@ -31,7 +34,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from starlette.concurrency import run_in_threadpool
 
-from . import Sidecar, __version__, caller, choices, claude_api, claude_cli, client, local, private
+from . import Sidecar, __version__, caller, choices, claude_api, claude_cli, client, local, macs, private
 from .config import Config
 from .types import NoWorkingModel, SidecarError
 
@@ -49,6 +52,14 @@ class Message(BaseModel):
 
 class LocalServersRequest(BaseModel):
     servers: dict = {}
+
+
+class SecondMacRequest(BaseModel):
+    second_mac: dict = {}
+
+
+class ChosenModelsRequest(BaseModel):
+    models: list[str] = []
 
 
 class TierRequest(BaseModel):
@@ -90,7 +101,7 @@ class BudgetRequest(BaseModel):
 
 class ClaudeApiRequest(BaseModel):
     enabled: bool | None = None
-    monthly_credit_usd: float | None = None
+    monthly_credit_usd: float | None = Field(default=None, allow_inf_nan=False)
     reset_day: int | None = None
 
 
@@ -144,10 +155,14 @@ class SearchRequest(BaseModel):
     max_results: int = 5
     news: bool = False
     exclude_domains: list[str] = []
+    # Always refused: a search leaves this machine. Taken so that it is not
+    # ignored, which would be the opposite of what was asked.
+    local_only: bool = False
 
 
 class ReadRequest(BaseModel):
     url: str
+    local_only: bool = False
     max_chars: int = 20000
 
 
@@ -285,7 +300,7 @@ def failure(e: Exception) -> HTTPException:
         status = 503
         headers["Retry-After"] = str(BUSY_RETRY_S)
     else:
-        status = 400 if isinstance(e, SidecarError) else 502
+        status = getattr(e, "http_status", 400) if isinstance(e, SidecarError) else 502
     detail = (str(e) if isinstance(e, SidecarError | NoWorkingModel)
               else f"Upstream call failed: {server_said(e) or e}")
     return HTTPException(status_code=status, detail=detail, headers=headers or None)
@@ -432,10 +447,9 @@ def create_app(config: Config | None = None) -> FastAPI:
     def embeddings(req: EmbedRequest, _: None = Depends(require_token)) -> dict:
         """Embeddings, in the OpenAI response shape so existing clients work.
 
-        Local-only today: OpenRouter proxies chat completions and lists no
-        embedding models at all."""
+        On this machine, unless `model` is the full id of a cloud one."""
         texts = [req.input] if isinstance(req.input, str) else req.input
-        if req.local_only:
+        if req.local_only or req.model in choices.ALIASES:
             private.require()
         result = _op(sidecar.embed_batch, texts, model=req.model or None, task=req.task)
         return {
@@ -467,13 +481,19 @@ def create_app(config: Config | None = None) -> FastAPI:
         if req.local_only:
             private.require()
         name = req.model.strip()
-        # A local name picks the model. It does not forbid the web search
-        # that answer and verify are for; `local_only` does.
+        # A local name keeps the model on this machine. It does not forbid
+        # the web search that answer and verify are for; `local_only` does.
         if name in choices.ALIASES:
+            private.require_model_here()
             return _op(choices.resolve, name, cfg)
         if name in TIER_ALIASES:
+            if sidecar.alias_for(name):
+                private.require_model_here()
             return _op(sidecar.model_for, name)
         if name in BUDGET_ALIASES:
+            # With no cloud key a budget lands on the pin, and on what it promises.
+            if sidecar.alias_for(None, name):
+                private.require_model_here()
             return _op(sidecar.model_for, None, name)
         if "/" not in name:
             return None
@@ -514,12 +534,16 @@ def create_app(config: Config | None = None) -> FastAPI:
 
     @app.post("/ops/search")
     def op_search(req: SearchRequest, _: None = Depends(require_token)) -> dict:
+        if req.local_only:
+            private.require()
         results = _op(sidecar.search, req.query, max_results=req.max_results, news=req.news,
                       exclude_domains=req.exclude_domains)
         return {"results": [r.__dict__ for r in results]}
 
     @app.post("/ops/read-url")
     def op_read_url(req: ReadRequest, _: None = Depends(require_token)) -> dict:
+        if req.local_only:
+            private.require()
         return {"url": req.url, "text": _op(sidecar.read_url, req.url, max_chars=req.max_chars)}
 
     @app.get("/usage/daily")
@@ -581,9 +605,8 @@ def create_app(config: Config | None = None) -> FastAPI:
     def local_models(context: int = 8000, _: None = Depends(require_token)) -> dict:
         return {"models": sidecar.local_models(context_tokens=context)}
 
-    def _mask(key: str | None) -> str:
-        """Never return the key itself — a loopback port is not a vault."""
-        return f"…{key[-4:]}" if key and len(key) >= 4 else ("set" if key else "")
+    # Never return the key itself — a loopback port is not a vault.
+    from .config import mask_key as _mask
 
     @app.get("/config")
     def get_config(_: None = Depends(require_token)) -> dict:
@@ -594,6 +617,8 @@ def create_app(config: Config | None = None) -> FastAPI:
             "ollama_host": cfg.ollama_host,
             # Names and addresses only; a server's API key is never returned.
             "local_servers": [{"name": s.name, "url": s.url} for s in local.servers(cfg)],
+            "second_mac": ({"name": mac.name, "hosts": list(mac.hosts), "use": mac.use,
+                            "wifi": mac.network} if (mac := macs.second(cfg)) else None),
             "search_provider": cfg.search_provider,
             "models": cfg.models,
         }
@@ -616,6 +641,8 @@ def create_app(config: Config | None = None) -> FastAPI:
             raise HTTPException(status_code=409,
                                 detail="This daemon uses a different config file.")
 
+    one_at_a_time = threading.Lock()
+
     def persist(*changed: str) -> bool:
         """Write the named settings to the config file, leaving the rest of
         it alone. The API key is never added: saving a budget must not also
@@ -629,7 +656,8 @@ def create_app(config: Config | None = None) -> FastAPI:
             return False
 
     @app.post("/config/api-key")
-    def set_api_key(req: ApiKeyRequest, _: None = Depends(require_token)) -> dict:
+    def set_api_key(req: ApiKeyRequest, _: None = Depends(require_token),
+                    __: None = Depends(same_config)) -> dict:
         """Set or clear the OpenRouter key on the running daemon.
 
         Applies immediately — the picker reads config at call time, so the
@@ -682,18 +710,22 @@ def create_app(config: Config | None = None) -> FastAPI:
         if req.tier not in TIER_ALIASES:
             raise HTTPException(status_code=400,
                                 detail=f"Unknown tier {req.tier!r}. Expected one of {TIER_ALIASES}.")
-        # Start from the file's pins, not this process's copy: another tier
-        # may have been changed there since the daemon started.
         from . import config as config_mod
-        on_disk = config_mod._from_file(config_mod.CONFIG_FILE).get("models")
-        models = {**cfg.models, **on_disk} if isinstance(on_disk, dict) else dict(cfg.models)
-        if req.model:
-            models[req.tier] = req.model
-        else:
+        persisted = True
+        with one_at_a_time:
+            try:
+                saved = config_mod.pin(req.tier, req.model)
+            except OSError as e:
+                logger.warning(f"could not save settings: {e}")
+                saved, persisted = {}, False
+            # Another tier may have been changed in the file since the daemon
+            # started. What the environment pins for this run stays.
+            env = config_mod._from_env().get("models") or {}
+            models = {**cfg.models, **{t: m for t, m in saved.items() if t not in env}}
             models.pop(req.tier, None)
-        cfg.models = models
+            cfg.models = {**models, **({req.tier: req.model} if req.model else {})}
         sidecar._resolved.clear()
-        return {"ok": True, "models": cfg.models, "persisted": persist("models")}
+        return {"ok": True, "models": cfg.models, "persisted": persisted}
 
     @app.post("/config/local-servers")
     def set_local_servers(req: LocalServersRequest, _: None = Depends(require_token),
@@ -703,13 +735,35 @@ def create_app(config: Config | None = None) -> FastAPI:
         CLI has already written the file, and this daemon may have been
         started with a session-only key it must not write back."""
         for name, spec in req.servers.items():
-            url = spec if isinstance(spec, str) else (spec or {}).get("url", "")
-            problem = local.check_entry(name, url)
+            url = spec.get("url") if isinstance(spec, dict) else spec
+            problem = local.check_entry(name, url if isinstance(url, str) else "")
             if problem:
                 raise HTTPException(status_code=400, detail=f"{name}: {problem}")
         cfg.local_servers = dict(req.servers)
         sidecar._resolved.clear()
         return {"ok": True, "local_servers": [s.name for s in local.servers(cfg)]}
+
+    @app.post("/config/second-mac")
+    def set_second_mac(req: SecondMacRequest, _: None = Depends(require_token),
+                       __: None = Depends(same_config)) -> dict:
+        """`llm-sidecar mac` applying its change here. Not persisted, for the
+        same reason as the local servers: the CLI has written the file."""
+        if req.second_mac and macs.second(Config(second_mac=dict(req.second_mac))) is None:
+            raise HTTPException(status_code=400, detail="second_mac needs `hosts` (a name or a list of "
+                                "names), and may have a `name`, a `port` from 1 to 65535 and an `api_key` in text.")
+        cfg.second_mac = dict(req.second_mac)
+        macs.forget()
+        sidecar._resolved.clear()
+        mac = macs.second(cfg)
+        return {"ok": True, "second_mac": mac.name if mac else None}
+
+    @app.post("/config/chosen-models")
+    def set_chosen_models(req: ChosenModelsRequest, _: None = Depends(require_token),
+                          __: None = Depends(same_config)) -> dict:
+        """`llm-sidecar mac choose` applying its choice here."""
+        cfg.chosen_models = list(req.models)
+        sidecar._resolved.clear()
+        return {"ok": True, "chosen_models": cfg.chosen_models}
 
     @app.post("/ops/summarise")
     def summarise(req: SummariseRequest, _: None = Depends(require_token)) -> dict:
@@ -980,8 +1034,22 @@ def create_app(config: Config | None = None) -> FastAPI:
             if req.tier not in TIER_ALIASES:
                 raise HTTPException(status_code=400, detail=f"Unknown tier {req.tier!r}.")
             target["tier"] = req.tier
+        if "model" not in target and (pin := sidecar.alias_for(target.get("tier"), target.get("budget"))):
+            # A tier pinned to a local name is that name, promises and all.
+            target = {"model": pin}
+            private.require()
+            _op(choices.resolve, pin, cfg)
         if any(not isinstance(m.get("role"), str) for m in req.messages):
             raise HTTPException(status_code=400, detail="Every message needs a `role`.")
+        for m in req.messages:
+            # Null is what an assistant's message holds beside its tool calls.
+            said = m.get("content")
+            if not (said is None or isinstance(said, str) or isinstance(said, list)
+                    and all(isinstance(p, dict) and isinstance(p.get("type"), str) for p in said)):
+                raise HTTPException(status_code=400, detail="A message's `content` is text or a list of parts, "
+                                                            "each with a `type`.")
+        if not isinstance(req.extras().get("chat_template_kwargs", {}), dict):
+            raise HTTPException(status_code=400, detail="`chat_template_kwargs` is an object.")
         msgs = req.messages
         extras = req.extras()
         created = int(time.time())
@@ -1040,6 +1108,7 @@ def create_app(config: Config | None = None) -> FastAPI:
                 "cached": completion.cached,
                 "latency_s": completion.latency_s,
                 "requested_model": req.model,
+                **({"served_by": completion.served_by} if completion.served_by else {}),
                 # Proof the rule was applied: a daemon too old to know the
                 # field ignores it and does not send this back.
                 "local_only": private.active(),
@@ -1057,7 +1126,7 @@ async def _stream_body(sidecar, rid, created, msgs, target, req, keep_local):
     if keep_local:
         private.require()
     def chunk(delta: dict, model: str, finish: str | None = None,
-              error: dict | None = None) -> str:
+              error: dict | None = None, receipt: dict | None = None) -> str:
         payload = {
             "id": rid,
             "object": "chat.completion.chunk",
@@ -1065,6 +1134,7 @@ async def _stream_body(sidecar, rid, created, msgs, target, req, keep_local):
             "model": model,
             "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
             **({"error": error} if error else {}),
+            **({"x_sidecar": receipt} if receipt else {}),
         }
         return f"data: {json.dumps(payload)}\n\n"
 
@@ -1092,7 +1162,7 @@ async def _stream_body(sidecar, rid, created, msgs, target, req, keep_local):
                 alias = attempt if attempt in choices.ALIASES else ""
                 if not i:
                     yield chunk({"role": "assistant", "content": ""}, model)
-                usage = None
+                usage, elsewhere = None, ""
                 finish = "stop"
                 async for ev in sidecar.stream(
                     messages=msgs,
@@ -1115,9 +1185,9 @@ async def _stream_body(sidecar, rid, created, msgs, target, req, keep_local):
                         answered = True
                         yield chunk({"tool_calls": ev["delta"]}, model)
                     elif ev["type"] == "finish":
-                        finish = ev["reason"]
+                        finish, elsewhere = ev["reason"], ev.get("served_by", "")
                     elif ev["type"] == "usage":
-                        usage = ev["usage"]
+                        usage, elsewhere = ev["usage"], ev.get("served_by", "")
                 await run_in_threadpool(choices.release, alias, model, sidecar.config)
                 break
             except private.LocalOnlyError:
@@ -1128,7 +1198,16 @@ async def _stream_body(sidecar, rid, created, msgs, target, req, keep_local):
                     raise
                 logger.warning(f"{attempt} failed; falling back", exc_info=True)
 
-        yield chunk({}, model, finish=finish)
+        receipt = {
+            "cost_usd": usage.cost_usd if usage else 0.0 if local.is_local(model) else None,
+            "local": local.is_local(model),
+            "local_only": private.active(),
+            "streamed": True,
+            **({"served_by": elsewhere} if elsewhere else {}),
+        }
+        # A server that does not count tokens gets no usage frame, but the
+        # receipt is also the proof of `local_only`, so it goes here instead.
+        yield chunk({}, model, finish=finish, receipt=None if usage else receipt)
 
         # A final frame carrying the receipt. The streaming format has no slot
         # for cost, and dropping it meant a streamed reply arrived with no way
@@ -1145,12 +1224,7 @@ async def _stream_body(sidecar, rid, created, msgs, target, req, keep_local):
                     "completion_tokens": usage.completion_tokens,
                     "total_tokens": usage.total_tokens,
                 },
-                "x_sidecar": {
-                    "cost_usd": usage.cost_usd,
-                    "local": local.is_local(model),
-                    "local_only": private.active(),
-                    "streamed": True,
-                },
+                "x_sidecar": receipt,
             }) + "\n\n"
     except Exception as e:
         logger.exception("stream failed")
@@ -1159,12 +1233,24 @@ async def _stream_body(sidecar, rid, created, msgs, target, req, keep_local):
         # silently, which would look like a successful empty answer.
         # The text is for people and for apps that already look for it;
         # `error` is for programs.
-        yield chunk({"content": f"\n\n[llm-sidecar error: {e}]"}, model, finish="stop",
-                    error={"code": error_code(e) or "failed", "message": server_said(e) or str(e)})
+        said = server_said(e) or str(e) or f"{model}: {type(e).__name__}"
+        yield chunk({"content": f"\n\n[llm-sidecar error: {str(e) or said}]"}, model, finish="stop",
+                    error={"code": error_code(e) or "failed", "message": said})
     yield "data: [DONE]\n\n"
 
 
 app = create_app()
+
+
+def _hide_image_key(record) -> bool:
+    """Keep ?t= (see phone.image_key) out of the access log, also where the
+    name is spelled with a %."""
+    def hide(m: re.Match) -> str:
+        return f"{m[1]}{m[2]}=…" if unquote_plus(m[2]) == "t" else m[0]
+    if isinstance(record.args, tuple):
+        record.args = tuple(re.sub(r"([?&])([^=&\s]+)=[^&\s]*", hide, a) if isinstance(a, str) else a
+                            for a in record.args)
+    return True
 
 
 def _port_free(host: str, port: int) -> bool:
@@ -1191,6 +1277,7 @@ def main(no_ui: bool = False, port: int | None = None) -> None:
         cfg.daemon_port = port
 
     logging.basicConfig(level=logging.INFO)
+    logging.getLogger("uvicorn.access").addFilter(_hide_image_key)
     if not _port_free(cfg.daemon_host, cfg.daemon_port):
         raise SystemExit(
             f"Port {cfg.daemon_port} on {cfg.daemon_host} is already taken, perhaps by a "

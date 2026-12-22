@@ -134,7 +134,7 @@ def classify(sidecar, items: list[str], labels: list[str], multi: bool = False,
     for entry in parse_json_response(raw).get("results") or []:
         try:
             by_index[int(entry.get("item", 0))] = entry
-        except (TypeError, ValueError):
+        except (AttributeError, TypeError, ValueError):
             continue
 
     out = []

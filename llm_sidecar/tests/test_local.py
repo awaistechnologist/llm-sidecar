@@ -635,3 +635,22 @@ def test_a_probe_passes_on_what_the_server_said(fake, cfg, monkeypatch):
         json={"error": {"message": "Model does not fit under the memory ceiling. Close other apps."}}))
     ok, why = picker.pretest("local/omlx/qwen4-35b", cfg)
     assert ok is False and why.startswith("HTTP 507: Model does not fit")
+
+
+@pytest.mark.parametrize("url", ["http://[", "http://localhost:abc", "http://localhost:99999", "http://localhost:0", "ftp://x"])
+def test_a_bad_url_is_refused_in_a_sentence(url, capsys):
+    from llm_sidecar import cli
+    assert local.check_entry("foo", url)
+    assert cli.main(["local", "add", "foo", url]) == 1
+    assert "Give the server's URL" in capsys.readouterr().err
+
+
+def test_numbers_and_files_that_are_not(tmp_path, capsys):
+    from llm_sidecar import cli
+    from llm_sidecar import config as config_mod
+    for bad in ("inf", "nan", "x"):
+        assert cli.main(["config", "claude-api-credit", bad]) == 1
+    assert "Infinity" not in (config_mod.CONFIG_FILE.read_text(encoding="utf-8") if config_mod.CONFIG_FILE.exists() else "")
+    (tmp_path / "b").write_bytes(b"\xff\xfeA\x00")
+    assert cli.main(["sum", str(tmp_path / "b")]) == 1
+    assert "not UTF-8" in capsys.readouterr().err

@@ -10,7 +10,8 @@ don't have.
 git clone https://github.com/awaistechnologist/llm-sidecar
 cd llm-sidecar
 ./install.sh          # Windows: install.bat
-./.venv/bin/pytest    # 153 tests, ~5 seconds
+./.venv/bin/pip install -e ".[dev]"
+./.venv/bin/pytest    # ~15 seconds
 ```
 
 The suite is **fully offline** — every network path is stubbed. It needs no

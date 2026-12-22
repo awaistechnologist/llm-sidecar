@@ -278,8 +278,8 @@ def advise(config: Config, context_tokens: int = 8000) -> list[dict]:
 # months. Ollama tags move far more slowly, but this is still a starting
 # point rather than a ranking, and `ollama pull` will say if a tag has moved.
 SUGGESTIONS = [
-    ("llama3.2:1b", 1.3, "tiny; fine for the fast tier and bulk work"),
-    ("llama3.2:3b", 2.0, "good speed/quality trade for summarising and classifying"),
+    ("qwen3.5:4b", 3.1, "the small one: labels, summaries, tools, pictures; not code"),
+    ("qwen3.5:9b", 6.1, "the general-purpose choice for 16 GB"),
     ("gpt-oss:20b", 14.0, "reasoning and tool use; fast, as only a fraction is active per token"),
     ("devstral-small-2", 15.0, "Mistral's coding agent model; the lightest good coder"),
     ("qwen3.6:27b", 18.5, "strong at coding and agents; dense, so steadier than it is fast"),

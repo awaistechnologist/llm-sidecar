@@ -43,7 +43,7 @@ from . import (
     private,
     verify as verify_mod,
 )
-from . import choices
+from . import choices, macs
 from .config import Config
 from .private import LocalOnlyError, local_only
 from .types import (
@@ -131,6 +131,15 @@ class Sidecar:
         with self._lock:
             return {k: v[0] for k, v in self._resolved.items()}
 
+    def alias_for(self, tier: str | None = None, budget: str | None = None) -> str | None:
+        """The local name (choices.py) this tier is pinned to, when the pin
+        applies. A request that lands on one is asking for all it means, so
+        the caller has to treat it as if that name had been sent."""
+        pinned = self.config.tier_model(tier or self.config.default_tier)
+        if pinned not in choices.ALIASES:
+            return None
+        return None if budget and self.config.has_cloud and not private.model_here() else pinned
+
     def model_for(self, tier: str | None = None, budget: str | None = None,
                   tools: bool = False, fallback: bool = False) -> str:
         """The model id this tier resolves to — a pin if configured, else a
@@ -144,7 +153,11 @@ class Sidecar:
         tier = tier or self.config.default_tier
         budget = budget or self.config.default_budget
         pinned = self.config.tier_model(tier)
-        here = private.active()
+        here = private.model_here()
+        if pinned in choices.ALIASES:
+            if self.alias_for(tier, budget if asked else None):
+                return choices.resolve(pinned, self.config)
+            pinned = None
         skip_pin = asked and not here and self.config.has_cloud and local.is_local(pinned or "")
         if pinned and not skip_pin and not (here and private.why_not(pinned, self.config)):
             return pinned
@@ -243,6 +256,7 @@ class Sidecar:
         extra = client.request_extras({"tools": tools, "tool_choice": tool_choice,
                                        **(extra or {})})
         wants_tools = bool(extra.get("tools"))
+        model = model or self.alias_for(tier, budget)
         if local_only:
             kwargs = dict(messages=msgs, tier=tier, budget=budget, model=model,
                           max_tokens=max_tokens, temperature=temperature, operation=operation,
@@ -293,10 +307,12 @@ class Sidecar:
         shape = {**extra, **({"response_format": response_format} if response_format else {})}
         hit = (cache.get_completion(self.config, msgs, chosen, max_tokens, temperature, shape)
                if cacheable else None)
-        if hit is not None:
+        # Nor may a private request be handed what another Mac wrote.
+        # An entry from before this was recorded does not say.
+        if hit is not None and not (hit.get("served_by", "unknown") and private.model_here()):
             done = Completion(
                 text=hit["text"], model=hit["model"],
-                usage=Usage(**hit["usage"]), cached=True,
+                usage=Usage(**hit["usage"]), cached=True, served_by=hit.get("served_by", ""),
             )
             self._record(done, operation)
             return done
@@ -324,6 +340,7 @@ class Sidecar:
 
         cache.put_completion(self.config, msgs, done.model, max_tokens, temperature, {
             "text": done.text, "model": done.model, "usage": done.usage.__dict__,
+            "served_by": done.served_by,
         }, shape)
         self._record(done, operation)
         return done
@@ -361,10 +378,14 @@ class Sidecar:
         msgs = client.build_messages(prompt, system, messages)
         extra = client.request_extras({"tools": tools, "tool_choice": tool_choice,
                                        **(extra or {})})
+        model = model or self.alias_for(tier, budget)
         # Checked here, in a block that closes before the first yield: a rule
         # left set across a yield would leak into the caller's own context.
         alias = model if model in choices.ALIASES else ""
-        with private.local_only(local_only or bool(alias)):
+        # The generator below has not started by then, so it is run under the
+        # rule as well.
+        keep_here = private.active() or local_only or bool(alias)
+        with private.local_only(keep_here):
             if alias:
                 model = choices.resolve(alias, self.config)
             chosen = model or self.model_for(tier, budget, tools=bool(extra.get("tools")))
@@ -374,11 +395,11 @@ class Sidecar:
         started = time.time()
         usage: Usage | None = None
         try:
-            async for event in client.stream(
+            async for event in private.stream(client.stream(
                 msgs, chosen, self.config,
                 max_tokens=max_tokens, temperature=temperature,
                 response_format=response_format, extra=extra,
-            ):
+            ), keep_here):
                 if event["type"] == "usage":
                     usage = event["usage"]
                 yield event
@@ -533,13 +554,14 @@ class Sidecar:
             tier=tier, max_sources=max_sources, read_pages=read_pages, via=via,
         )
 
-    def embed(self, texts: list[str] | str, model: str | None = None) -> Embedding:
+    def embed(self, texts: list[str] | str, model: str | None = None,
+              allow_chat_model: bool = False) -> Embedding:
         """Vectors for text, from a purpose-built embedding model when one is
         available. Check `.dedicated` — False means it fell back to a chat
         model and the vectors are weaker."""
         from . import embed as embed_mod
         return embed_mod.embed([texts] if isinstance(texts, str) else texts,
-                               self.config, model=model)
+                               self.config, model=model, allow_chat_model=allow_chat_model)
 
     def embed_batch(self, texts: list[str], model: str | None = None,
                     task: str = "symmetric") -> Embedding:
@@ -590,11 +612,15 @@ class Sidecar:
 
     def models(self, refresh: bool = False) -> list[ModelInfo]:
         """Every model we could route to — cloud catalogue, local Ollama,
-        the local servers, and the claude/ aliases when that provider is on."""
+        the local servers, the chosen models only the second Mac has, and the
+        claude/ aliases when that provider is on."""
+        from . import choose
+        here = local.models(self.config)
         return (
             catalogue.openrouter_models(self.config, force_refresh=refresh)
             + catalogue.ollama_models(self.config)
-            + local.models(self.config)
+            + here
+            + choose.only_there(self.config, here)
             + claude_cli.models(self.config)
             + claude_api.models(self.config)
         )
@@ -635,8 +661,7 @@ class Sidecar:
         return {
             "version": __version__,
             "cloud_configured": self.config.has_cloud,
-            "key_preview": (f"…{self.config.openrouter_api_key[-4:]}"
-                            if self.config.openrouter_api_key else ""),
+            "key_preview": config_mod.mask_key(self.config.openrouter_api_key),
             "key_source": config_mod.key_source(self.config),
             "default_tier": self.config.default_tier,
             "default_budget": self.config.default_budget,
@@ -658,6 +683,7 @@ class Sidecar:
                 for m in installed
             ],
             "local_servers": local.status(self.config),
+            "second_mac": macs.brief(self.config),
             "resolved_tiers": self.resolved,
             # Explicit pins, as distinct from what auto-resolution landed on.
             "pinned_tiers": dict(self.config.models),

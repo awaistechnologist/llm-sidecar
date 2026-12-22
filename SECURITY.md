@@ -31,6 +31,14 @@ Do not bind it to `0.0.0.0`.
 The optional SearXNG container is likewise loopback-only, with its bot limiter
 disabled — exposing it would hand anyone a free search proxy on your address.
 
+**A second Mac** (`llm-sidecar mac`) receives whole prompts. Its oMLX listens
+on every network that Mac is on, behind its API key, without TLS. Over a
+cable only the two Macs see the traffic; over Wi-Fi, which is off
+until you allow it, others on that network may. The key is stored in the
+config file, which is owner-only. `local_only` requests are never sent there,
+nor to a model split across both. A split (`llm-sidecar mac split`) is started
+by oMLX over SSH, with a login to the other Mac that you set up.
+
 ## Scope
 
 In scope: credential leakage, the daemon or dashboard doing something the

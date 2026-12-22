@@ -1,3 +1,6 @@
+import os
+import socket
+
 import pytest
 
 
@@ -27,7 +30,32 @@ def _private_data_dir(monkeypatch, tmp_path):
     from llm_sidecar import cli, config
     monkeypatch.setattr(config, "CONFIG_DIR", tmp_path / "config")
     monkeypatch.setattr(config, "CONFIG_FILE", tmp_path / "config" / "config.json")
-    monkeypatch.setattr(cli, "_tell_daemon", lambda *a, **k: False)
+    monkeypatch.setattr(cli, "_tell_daemon", lambda *a, **k: None)
     # Model sizes a local server has reported are remembered between runs.
     from llm_sidecar import local
     monkeypatch.setattr(local, "_SIZES_FILE", tmp_path / "cache" / "local-model-sizes.json")
+    monkeypatch.setattr(config, "CACHE_DIR", tmp_path / "cache")
+    # What the developer has set for their own sidecar must not decide a test.
+    for name in [n for n in os.environ if n.startswith("LLM_SIDECAR_") and "E2E" not in n and "INSTALL" not in n]:
+        monkeypatch.delenv(name)
+    for name in ("OPENROUTER_API_KEY", "OLLAMA_HOST", "SEARXNG_URL"):
+        monkeypatch.delenv(name, raising=False)
+
+
+# Where real services listen: Ollama, oMLX, LM Studio, EXO, SearXNG, a sidecar.
+_REAL_PORTS = {11434, 8000, 1234, 52415, 8888, 4001, 10000, 14001}
+
+
+@pytest.fixture(autouse=True)
+def _offline(monkeypatch, request):
+    """A test may use a server it started, and nothing else: with one of the
+    real services running it would pass or fail by what that answers."""
+    if "e2e" in request.node.nodeid:
+        return
+    real = socket.getaddrinfo
+
+    def lookup(host, port, *a, **k):
+        if host in ("127.0.0.1", "localhost", "::1", None, "") and port not in _REAL_PORTS:
+            return real(host, port, *a, **k)
+        raise socket.gaierror(socket.EAI_NONAME, f"tests are offline: {host}:{port}")
+    monkeypatch.setattr(socket, "getaddrinfo", lookup)

@@ -7,7 +7,7 @@ import os
 
 import pytest
 
-from llm_sidecar import setup
+from llm_sidecar import hardware, setup
 from llm_sidecar.config import Config
 from llm_sidecar.types import Completion, NoWorkingModel, Pick, SidecarError
 
@@ -182,7 +182,15 @@ def test_a_small_machine_is_offered_a_small_model(world):
     world["ollama"] = True
     ui, lines = make_ui(world, answers=["n"])
     setup.step_models(ui, Config(), {"total_ram_gib": 8.0})
-    assert "ollama pull llama3.2:3b" in ui.later and world["ran"] == []
+    assert "ollama pull qwen3.5:4b" in ui.later and world["ran"] == []
+
+
+@pytest.mark.parametrize("ram, pick", [
+    (8, "Qwen3.5-4B"), (16, "Qwen3.5-9B"), (24, "gemma-4-26b"), (36, "Qwen3.6-35B"), (64, "Qwen3.6-35B")])
+def test_the_mlx_model_offered_first_is_the_quick_one_for_that_memory(ram, pick):
+    rows = [{"name": n, "size_gib": g, "why": w, **hardware.assess(int(g * hardware.GIB), {"total_ram_gib": float(ram)})}
+            for n, g, w in setup.MLX_SUGGESTIONS]
+    assert pick in setup._pick_suggestion(rows)["name"]
 
 
 def test_a_server_with_no_model_is_offered_an_mlx_build(world):

@@ -249,7 +249,7 @@ def verify_claims(
         for g in graded:
             try:
                 by_index[int(g.get("claim", 0))] = g
-            except (TypeError, ValueError):
+            except (AttributeError, TypeError, ValueError):
                 continue
 
         for i, claim in enumerate(chunk, 1):
@@ -293,7 +293,7 @@ def verify_claims(
         for g in graded:
             try:
                 by_index[int(g.get("claim", 0))] = g
-            except (TypeError, ValueError):
+            except (AttributeError, TypeError, ValueError):
                 continue
 
         for i, claim in enumerate(chunk, 1):

@@ -19,6 +19,8 @@ Client config:
 
 from __future__ import annotations
 
+import functools
+import inspect
 import logging
 
 # SDK 2.0 renamed FastMCP to MCPServer and moved it up a level. The decorator
@@ -28,15 +30,17 @@ try:
 except ImportError:  # mcp < 2.0
     from mcp.server.fastmcp import FastMCP as _Server
 
-from . import Sidecar
+from . import Sidecar, __version__, private
 from .types import SidecarError
 
 # stdio is the transport — anything written to stdout that isn't protocol
 # traffic corrupts the session.
 logging.basicConfig(level=logging.WARNING)
 
+# mcp < 2.0 has no place to give a version.
 mcp = _Server(
     name="llm-sidecar",
+    **({"version": __version__} if "version" in inspect.signature(_Server.__init__).parameters else {}),
     instructions=(
         "Local capability sidecar. Use answer_question for anything whose answer "
         "could have changed since training — it searches, reads the pages and "
@@ -56,6 +60,39 @@ mcp = _Server(
     ),
 )
 
+
+
+def tool():
+    """@mcp.tool(), for a tool that sends the caller's content somewhere. Adds
+    `local_only`, as the HTTP API has it."""
+    def add(fn):
+        @functools.wraps(fn)
+        def run(*args, local_only: bool = False, **kwargs):
+            with private.local_only(local_only):
+                return fn(*args, **kwargs)
+        sig = inspect.signature(fn)
+        run.__signature__ = sig.replace(parameters=[
+            *sig.parameters.values(),
+            inspect.Parameter("local_only", inspect.Parameter.KEYWORD_ONLY, default=False, annotation=bool)])
+        run.__annotations__ = {**fn.__annotations__, "local_only": bool}
+        run.__doc__ = inspect.cleandoc(fn.__doc__ or "") + (
+            "\n\nWith local_only true, nothing given here leaves this machine: only a model on it "
+            "is used, and a tool that needs the web refuses.")
+        mcp.tool()(run)
+        return run
+    return add
+
+
+def refuse_unknown_arguments() -> None:
+    """The SDK drops an argument a tool does not have. One that asks for
+    privacy, or names a local model, would then be ignored in silence."""
+    for t in mcp._tool_manager.list_tools():
+        model = t.fn_metadata.arg_model
+        model.model_config["extra"] = "forbid"
+        model.model_rebuild(force=True)
+        t.parameters["additionalProperties"] = False
+
+
 _sidecar: Sidecar | None = None
 
 
@@ -67,7 +104,7 @@ def sidecar() -> Sidecar:
     return _sidecar
 
 
-@mcp.tool()
+@tool()
 def search_web(query: str, max_results: int = 5, news: bool = False) -> dict:
     """
     Search the web. Uses a local SearXNG instance when one is running,
@@ -94,7 +131,7 @@ def search_web(query: str, max_results: int = 5, news: bool = False) -> dict:
     }
 
 
-@mcp.tool()
+@tool()
 def answer_question(question: str, query: str = "", max_sources: int = 4,
                     via: str = "local") -> dict:
     """
@@ -132,7 +169,7 @@ def answer_question(question: str, query: str = "", max_sources: int = 4,
             "sources": a.sources, "caveat": a.caveat}
 
 
-@mcp.tool()
+@tool()
 def read_url(url: str, max_chars: int = 20000) -> dict:
     """
     Fetch a web page and return its readable text.
@@ -152,7 +189,7 @@ def read_url(url: str, max_chars: int = 20000) -> dict:
         return {"error": f"Could not read {url}: {e}"}
 
 
-@mcp.tool()
+@tool()
 def verify_claims(claims: list[str], model: str = "") -> dict:
     """
     Fact-check claims against fresh web evidence, with citations.
@@ -167,7 +204,7 @@ def verify_claims(claims: list[str], model: str = "") -> dict:
         claims: Self-contained factual statements (max 40). Resolve pronouns
                 first — "it was founded in 1998" cannot be checked alone.
         model:  Optional verification model override, e.g. "ollama/qwen2.5:32b" to
-                keep the whole check on-device.
+                grade on this machine. The claims still go to a web search.
 
     Returns {"results": [{claim, verdict, note, sources}]} where verdict is
     "supported" | "contradicted" | "unverified" | "not_a_claim".
@@ -186,7 +223,7 @@ def verify_claims(claims: list[str], model: str = "") -> dict:
     }
 
 
-@mcp.tool()
+@tool()
 def extract_claims(text: str) -> dict:
     """
     Pull the checkable factual claims out of a block of prose, as
@@ -200,7 +237,7 @@ def extract_claims(text: str) -> dict:
         return {"error": f"Extraction failed: {e}"}
 
 
-@mcp.tool()
+@tool()
 def delegate(prompt: str, tier: str = "fast", budget: str = "", model: str = "") -> dict:
     """
     Hand a bounded task to a cheaper or local model instead of doing it
@@ -233,7 +270,7 @@ def delegate(prompt: str, tier: str = "fast", budget: str = "", model: str = "")
     }
 
 
-@mcp.tool()
+@tool()
 def summarise(text: str, style: str = "brief", focus: str = "") -> dict:
     """
     Condense text using a cheap or local model, so long documents don't have
@@ -253,7 +290,7 @@ def summarise(text: str, style: str = "brief", focus: str = "") -> dict:
         return {"error": f"Summarise failed: {e}"}
 
 
-@mcp.tool()
+@tool()
 def classify(items: list[str], labels: list[str], multi: bool = False) -> dict:
     """
     Sort items into labels you provide. Useful for triaging logs, tickets,
@@ -275,7 +312,7 @@ def classify(items: list[str], labels: list[str], multi: bool = False) -> dict:
         return {"error": f"Classify failed: {e}"}
 
 
-@mcp.tool()
+@tool()
 def extract_fields(text: str, fields: dict) -> dict:
     """
     Pull named fields out of unstructured text into a JSON object.
@@ -296,7 +333,7 @@ def extract_fields(text: str, fields: dict) -> dict:
         return {"error": f"Extract failed: {e}"}
 
 
-@mcp.tool()
+@tool()
 def fact_check_document(text: str) -> dict:
     """
     Extract every factual claim from a document and verify each against live
@@ -505,6 +542,9 @@ def changelog_resource() -> str:
         return changes._source() or "No changelog shipped with this build."
     except Exception as e:  # pragma: no cover - defensive
         return f"Could not read the changelog: {e}"
+
+
+refuse_unknown_arguments()
 
 
 def main() -> None:

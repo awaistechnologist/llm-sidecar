@@ -21,9 +21,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 
-from . import catalogue, local, private
+from . import catalogue, local, macs, private
 from .config import Config
-from .types import ModelInfo, NoWorkingModel, Pick
+from .types import ModelInfo, NoWorkingModel, Pick, SidecarError
 
 logger = logging.getLogger("llm_sidecar.picker")
 
@@ -204,8 +204,10 @@ def candidates(config: Config, budget: str, tier: str | None = None,
     if budget != "free":
         return cloud_candidates
 
-    on_machine = _local_for_tier(
-        catalogue.ollama_models(config) + local.models(config), tier)
+    from . import choose
+    here = catalogue.ollama_models(config) + local.models(config)
+    on_machine = choose.split_last(_local_for_tier(
+        choose.preferred(here + choose.only_there(config, here), config), tier), config, tier)
     if tools:
         # A local model is assumed to take tools unless a benchmark offered
         # it one and it did not call it.
@@ -215,16 +217,51 @@ def candidates(config: Config, budget: str, tier: str | None = None,
 
 
 def pretest(model_id: str, config: Config) -> tuple[bool, str | None]:
-    """One tiny call proving the model answers. Returns (ok, reason_if_not)."""
+    """One tiny call proving the model answers. Returns (ok, reason_if_not).
+
+    With a second Mac set up, a model works if either Mac can run it. With
+    EXO set up, one that has no room is tried again once EXO has given its
+    memory back."""
+    from . import cluster
+    ok, reason = _pretest_anywhere(model_id, config)
+    if not ok and "HTTP 507" in (reason or "") and local.is_server_model(model_id) \
+            and not cluster.is_ours(model_id, config) and cluster.give_back(config):
+        return _pretest_anywhere(model_id, config)
+    return ok, reason
+
+
+def _pretest_anywhere(model_id: str, config: Config) -> tuple[bool, str | None]:
+    if not local.is_server_model(model_id):
+        return _pretest(model_id, config)
+    try:
+        place = macs.first(model_id, config)
+    except SidecarError as e:
+        return False, str(e)[:200]
+    if place is None:
+        return _pretest(model_id, config)
+    with macs.in_use(place):
+        ok, reason = _pretest(model_id, config, place)
+    if ok:
+        return ok, reason
+    other = macs.other(model_id, config, place)
+    if other is None:
+        return ok, reason
+    with macs.in_use(other):
+        ok, second = _pretest(model_id, config, other)
+    return ok, None if ok else f"{reason}; on the other Mac: {second}"
+
+
+def _pretest(model_id: str, config: Config,
+             place: macs.Place | None = None) -> tuple[bool, str | None]:
     is_ollama = model_id.startswith(OLLAMA_PREFIX)
     extras: dict = {}
     if local.is_server_model(model_id):
         try:
-            url, wire_model, headers = local.route(model_id, config)
+            url, wire_model, headers = place.route if place else local.route(model_id, config)
         except Exception as e:
             return False, str(e)[:120]
         timeout = LOCAL_SERVER_PRETEST_TIMEOUT
-        extras = local.no_think_fields(model_id, config)
+        extras = macs.no_think_fields(model_id, config, place)
     elif is_ollama:
         url = f"{config.ollama_host}/v1/chat/completions"
         wire_model = model_id[len(OLLAMA_PREFIX):]
@@ -259,14 +296,15 @@ def pretest(model_id: str, config: Config) -> tuple[bool, str | None]:
         "temperature": 0.0,
     }
     payload.update(extras)
+    send = macs.post if place and place.remote else httpx.post
     try:
-        r = httpx.post(url, headers=headers, json=payload, timeout=timeout)
+        r = local.after_unload(model_id, lambda: send(url, headers=headers, json=payload, timeout=timeout))
         if local.is_server_model(model_id) and local.needs_instance(r):
             # EXO: start the model, as any other runtime does on a first call.
             local.place(model_id, config)
-            r = httpx.post(url, headers=headers, json=payload, timeout=timeout)
+            r = send(url, headers=headers, json=payload, timeout=timeout)
         if local.is_server_model(model_id) and local.refused_extras(model_id, payload, r.status_code):
-            r = httpx.post(url, headers=headers, json=payload, timeout=timeout)
+            r = send(url, headers=headers, json=payload, timeout=timeout)
             if r.status_code == 200:
                 local.remember_plain(model_id)
         if r.status_code != 200:
@@ -337,7 +375,7 @@ def pick(
 
     cand = [c for c in candidates(config, budget, tier, tools=tools)
             if not exclude or c not in exclude]
-    if private.active():
+    if private.model_here():
         cand = [c for c in cand if not private.why_not(c, config)]
         if not cand:
             raise NoWorkingModel(
