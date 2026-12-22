@@ -3,23 +3,33 @@
 December 2026. The model suggestions in `llm-sidecar setup`, `pull` and
 `code` rest on these runs, so the numbers and their limits are written down
 here. The test sets, the scripts and every raw result are in
-[`benchmarks/2026-12-local-models/`](benchmarks/2026-12-local-models/).
+[`benchmarks/2026-12-local-models/`](benchmarks/2026-12-local-models/) for
+rounds 1 and 2 and
+[`benchmarks/2026-12-omlx-retest/`](benchmarks/2026-12-omlx-retest/) for round 3.
 
 ## The short answer
 
-On one M3 Max with 36 GB:
+From round 3, on one M3 Max with 36 GB, all through oMLX with thinking off:
 
 | Use | Pick | Why |
 |---|---|---|
-| General purpose | Qwen3.6-35B-A3B, 4-bit MLX | Nothing beat it on accuracy, and it is the fastest at about 85 tokens/s |
-| Coding agent | Qwen4-35B-A3B, mixed 4-bit, through oMLX | Ties on these tests, leaves about 3 GiB more memory free, and has the stronger published record on long agent tasks |
-| Thinking mode | Off | It lowered the score in every run and took 5 to 20 times longer |
-| A second laptop over EXO | Not worth it for accuracy | Bigger and higher-precision models scored within one or two questions of the one-laptop pick |
+| Everyday, 32 GB or more | Qwen3.6-35B-A3B, 4-bit MLX | About 115 tokens/s, level with the best on accuracy, and runs on any MLX server |
+| Coding agents, long documents | Qwen4-35B-A3B, mixed 4-bit, on oMLX only | As accurate as Qwen3.6 overall, shorter answers so quicker ones, 35 of 36 on long documents |
+| 24 GB | Gemma 4 26B-A4B, 4-bit | Level with the two above, except on long documents (29 of 36) and by getting stuck on agent tasks |
+| Hard jobs left running | Qwen3.8-27B, 4-bit | Most agent tasks solved (16 of 24), though the gap may be chance, at a tenth of the speed |
+| 16 GB, or a light second model | Qwen3.5-9B, 4-bit | Good at everything but hard code |
+| Labels, short summaries, tool calls, 8 GB | Qwen3.5-4B, 4-bit | As good as the 9B there and nearly twice as fast. Weak at code: 5 of 16 |
+| Reading pictures and documents | Whichever of these is loaded | All of them read the receipt, invoice, tables and form correctly |
+| Search and ranking | EmbeddingGemma 300M | Right note first for 38 of 40 questions; BGE-small's best was 28 |
+| Thinking mode | Off | It lowered the score in every run of round 1 and took 5 to 20 times longer |
+| A second Mac | More room, not better answers | See [round 1](#does-a-second-laptop-help) and [the split](#qwen4-split-over-two-macs) |
 
-The top three models cannot be separated on accuracy by these tests. The
-choice between them comes down to speed and memory.
+Bigger was not better. The four large models cannot be told apart on accuracy
+by these tests: over all questions, every pair differs by no more than chance.
+The small models are measurably behind them, mostly on code. No longer
+suggested: Llama 3.2 3B, which got 11 of 20 quick questions.
 
-## What was tested
+## What was tested in rounds 1 and 2
 
 Hardware: an M3 Max MacBook Pro with 36 GB, and for the split runs a second
 M3 Max joined over Thunderbolt 4 (no RDMA, which needs Thunderbolt 5).
@@ -135,19 +145,117 @@ with the tables above (different prompts and a different way of timing):
   passed in 57 s against oMLX directly, and in 34 s through the sidecar
   daemon. One small project, one run each.
 
+## Round 3: seven models, harder sets, three runs
+
+December 2026, oMLX, one Mac, thinking off. The sets are new, except that
+General, Coding and Hard coding are those of rounds 1 and 2, and 14 of the
+image questions. Scripts and every answer:
+[`benchmarks/2026-12-omlx-retest/`](benchmarks/2026-12-omlx-retest/).
+
+| Set | Items | What it is |
+|---|---|---|
+| quick | 20 | Labels, JSON, dates, one-line summaries: what a fast tier gets |
+| tools | 12 | Parallel calls, a chain, nested arguments, asking first, retrying, ignoring an injected instruction |
+| agent | 8 | Repair or extend a small project with file tools; hidden tests decide |
+| long | 12 | Questions on made-up documents: "8k" is 5 to 6 thousand tokens, "32k" 21 to 26, "64k" 41 to 52 |
+| general, coding, hard | 16, 16, 10 | As before |
+| images | 24, then 10 | The old 14 once, and 10 harder ones in every run |
+
+### Right answers
+
+| Model | quick | tools | agent | long | general | coding | hard | images |
+|---|---|---|---|---|---|---|---|---|
+| Llama-3.2-3B-Instruct-4bit | 55% of 20 | 0% of 12 | 0% of 6 | 67% of 12 | 50% of 16 | 44% of 16 | 0% of 6 | 0% of 24 |
+| Qwen3.5-4B-4bit | 95% of 20 | 100% of 12 | 38% of 8 | 92% of 12 | 75% of 16 | 31% of 16 | 0% of 4 | 92% of 24 |
+| Qwen3.5-9B-4bit | 95% of 20 | 92% of 12 | 38% of 8 | 75% of 12 | 94% of 16 | 69% of 16 | 0% of 4 | 92% of 24 |
+| Qwen3.6-35B-A3B-4bit | 100% (100-100) of 20 | 94% (92-100) of 12 | 50% (38-62) of 8 | 92% (83-100) of 12 | 92% (88-94) of 16 | 92% (88-94) of 16 | 53% (40-80) of 10 | 89% (80-96) of 24/10 |
+| Qwen3.8-27B-4bit | 95% of 20 | 100% of 12 | 67% (38-88) of 8 | 83% of 12 | 88% of 16 | 94% of 16 | 50% of 10 | 96% of 24 |
+| Qwen4-35B-A3B-oQ4e-mtp | 100% (100-100) of 20 | 100% (100-100) of 12 | 54% (38-75) of 8 | 97% (92-100) of 12 | 94% (88-100) of 16 | 88% (81-94) of 16 | 43% (40-50) of 10 | 89% (80-96) of 24/10 |
+| gemma-4-26b-a4b-it-4bit | 100% (100-100) of 20 | 100% (100-100) of 12 | 42% (38-50) of 8 | 81% (67-92) of 12 | 96% (94-100) of 16 | 90% (88-94) of 16 | 50% (40-60) of 10 | 92% (90-96) of 24/10 |
+
+The three quick large models did three runs; brackets give the lowest and
+highest. Qwen3.8 did three of agent and one of the rest. The small models did
+one. I watched their agent and hard sets and stopped one that was plainly
+failing, so 0 of 4 or of 6 means "stopped", not a full score.
+
+### Median time for one item
+
+With several runs, the average of each run's median.
+
+| Model | quick | tools | agent | long | general | coding | hard | images |
+|---|---|---|---|---|---|---|---|---|
+| Llama-3.2-3B-Instruct-4bit | 0.1 s | 0.5 s | 0.6 s | 2.4 s | 1.5 s | 2.0 s | 6.4 s | 0.5 s |
+| Qwen3.5-4B-4bit | 0.2 s | 2.1 s | 30.6 s | 2.3 s | 3.6 s | 2.8 s | 65.2 s | 2.4 s |
+| Qwen3.5-9B-4bit | 0.3 s | 2.0 s | 18.7 s | 3.3 s | 6.7 s | 4.9 s | 63.3 s | 4.2 s |
+| Qwen3.6-35B-A3B-4bit | 0.2 s | 1.5 s | 10.4 s | 2.5 s | 4.1 s | 2.9 s | 14.0 s | 2.1 s |
+| Qwen3.8-27B-4bit | 1.0 s | 7.6 s | 129.6 s | 11.2 s | 18.9 s | 11.9 s | 44.4 s | 14.2 s |
+| Qwen4-35B-A3B-oQ4e-mtp | 0.3 s | 1.4 s | 8.5 s | 2.1 s | 2.1 s | 1.9 s | 8.5 s | 2.0 s |
+| gemma-4-26b-a4b-it-4bit | 0.3 s | 1.5 s | 24.8 s | 3.9 s | 4.4 s | 3.2 s | 48.7 s | 2.8 s |
+
+### Speed
+
+| Model | First answer from cold | First word | Prose | Code | In memory |
+|---|---|---|---|---|---|
+| Llama-3.2-3B-Instruct-4bit | 4 s | 0.08 s | 125 tok/s | 125 tok/s | 1.8 GiB |
+| Qwen3.5-4B-4bit | 6 s | 0.07 s | 96 tok/s | 96 tok/s | 3.1 GiB |
+| Qwen3.5-9B-4bit | 8 s | 0.11 s | 56 tok/s | 56 tok/s | 5.7 GiB |
+| Qwen3.6-35B-A3B-4bit | 13 s | 0.06 s | 116 tok/s | 116 tok/s | 19.2 GiB |
+| Qwen3.8-27B-4bit | 6 s | 0.29 s | 18 tok/s | 16 tok/s | 15.1 GiB |
+| Qwen4-35B-A3B-oQ4e-mtp | 14 s | 0.11 s | 93 tok/s | 125 tok/s | 21.1 GiB |
+| gemma-4-26b-a4b-it-4bit | 7 s | 0.07 s | 86 tok/s | 86 tok/s | 15.1 GiB |
+
+What they show:
+
+- **One run of agent tasks proves little.** Qwen3.8-27B got 7 of 8, then 3,
+  then 6. After the first run it looked twice as good as the rest.
+- **Gemma gets stuck.** Its agent tasks took 114 s on average against 19 s for
+  Qwen4, because on the ones it fails it goes round in circles.
+- **Llama's 0 of 12 on tools is partly the format.** It often chose the right
+  tool but wrote the call as text, which oMLX did not read as a call.
+- **Long prompts cost time everywhere.** New text of 41 to 52 thousand tokens took
+  the large quick models 61 to 73 s to read, and Qwen3.8-27B almost 7 minutes.
+
+### Search
+
+40 short notes in near-pairs, 40 questions that avoid the notes' words
+(`searchset.py`), with the prefixes each model was trained on:
+
+| Model | Right note first | In the top 3 |
+|---|---|---|
+| EmbeddingGemma 300M, 4-bit | 38 (33 without prefixes) | 38 |
+| BGE-small-en-v1.5 | 26 (28 without prefixes) | 35 (37) |
+
+llm-sidecar sends these prefixes itself. Without them EmbeddingGemma got 36
+in a first run and 33 in the four after it; I do not know why.
+
+### Qwen4 split over two Macs
+
+Half on each of two M3 Max, oMLX over a Thunderbolt cable, no RDMA:
+
+| | Split | Whole |
+|---|---|---|
+| Speed | about 42 tok/s | 93 to 125 tok/s |
+| quick | 19 of 20 | 60 of 60 |
+| tools | 11 of 12 | 36 of 36 |
+| coding | 14 of 16 | 42 of 48 |
+
+The speeds are from different prompts. One run for the split. It needs about
+13 GiB on each Mac instead of 21 on one. The answers are kept with the rest;
+the speed and memory of the split were read off by hand and are not.
+
 ## What these tests cannot tell you
 
 - **The sets are small.** One question is 6% of a 16-item set. Differences
   of one or two are noise.
-- **Nothing here measures long agent sessions**, which is where the
-  published results say Qwen4 and Qwen3.8 pull ahead. The coding-agent pick
-  leans on those published results, not on my scores.
-- **The image set was too easy.** Every vision model scored 14 of 14, so it
-  only ranks them by speed.
-- **One machine, one run per configuration**, except where a repeat is
-  mentioned.
+- **The agent tasks are short**: eight small projects, minutes each. Published
+  results say Qwen4 and Qwen3.8 pull ahead in long sessions. The coding-agent
+  pick leans on those and on speed, not on a measured lead.
+- **The pictures are drawn, not photographed.** A creased receipt or a scan
+  could rank the models differently.
+- **English only**, including the search test.
+- **One kind of machine.** Rounds 1 and 2 were one run per configuration.
 - **Not run:** Qwen3-Next-80B (44 GiB, needs both laptops), GLM-4.7-Flash,
-  Nemotron-3-Nano-30B, gpt-oss-20b, Gemma 4 26B-A4B, KAT-Coder-V2.5-Dev,
+  Nemotron-3-Nano-30B, gpt-oss-20b, KAT-Coder-V2.5-Dev,
   Qwen3.8-Flash-Next, any Ollama (GGUF) build of these models, and image
   generation.
 
