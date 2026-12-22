@@ -3,6 +3,7 @@ answers that must not claim more than they have."""
 
 from __future__ import annotations
 
+import os
 import json
 import logging
 from concurrent.futures import ThreadPoolExecutor
@@ -69,7 +70,8 @@ def test_saves_at_the_same_time_all_land():
     assert all(d["persisted"] for d in done)
     assert disk()["default_budget"] in ("free", "cheap")
     assert [p.name for p in config_mod.CONFIG_DIR.iterdir()] == ["config.json"]
-    assert config_mod.CONFIG_FILE.stat().st_mode & 0o077 == 0
+    if os.name != "nt":                 # Windows has no POSIX file modes
+        assert config_mod.CONFIG_FILE.stat().st_mode & 0o077 == 0
 
 
 @pytest.mark.parametrize("bad", [
