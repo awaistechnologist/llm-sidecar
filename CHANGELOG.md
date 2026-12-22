@@ -13,7 +13,7 @@ aimed at whoever reported it. State what changed, what now breaks, and what
 to do instead. Anything that does not demand a change belongs in Added,
 Fixed or Changed.
 
-## [Unreleased]
+## [0.17.0] — 2026-12-22
 
 ### Action required
 - You send a bare name such as `text-embedding-3-small` to `/v1/embeddings` or
