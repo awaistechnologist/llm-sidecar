@@ -13,7 +13,7 @@ aimed at whoever reported it. State what changed, what now breaks, and what
 to do instead. Anything that does not demand a change belongs in Added,
 Fixed or Changed.
 
-## [Unreleased]
+## [0.17.1] — 2026-12-23
 
 ### Added
 - `llm-sidecar mac set --local on`: a second Mac you own counts as part of the
