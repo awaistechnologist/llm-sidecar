@@ -19,6 +19,7 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import os
+import socket
 from urllib.parse import urlparse
 from urllib.request import proxy_bypass_environment
 
@@ -116,6 +117,30 @@ def _proxied(url: str) -> bool:
 _PROXY = "a proxy is set for this address (add it to NO_PROXY)"
 
 
+def _not_running(srv) -> bool:
+    """Whether nothing listens at the server's address: it refuses the
+    connection. Slow or silent is not this."""
+    url = urlparse(srv.url)
+    try:
+        socket.create_connection((url.hostname, url.port or 80), timeout=2).close()
+    except ConnectionRefusedError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
+def _covered_by_second_mac(srv, config: Config) -> bool:
+    """Whether a server that is switched off is the one a second Mac, counted
+    as local, stands in for. Nothing can run the request here then, so it can
+    only go to that Mac (the cable, no split) or fail. A server that is merely
+    slow, or may be EXO, is not this."""
+    from . import macs
+    mac = macs.second(config)
+    return bool(mac and mac.local and mac.use == "auto" and srv.name == mac.pairs_with
+                and srv.name != "exo" and urlparse(srv.url).port != 52415 and _not_running(srv))
+
+
 def why_not(model: str, config: Config) -> str | None:
     """Why calling `model` would leave this machine, or None if it would not."""
     from . import catalogue, local, macs
@@ -150,6 +175,8 @@ def why_not(model: str, config: Config) -> str | None:
             return f"the server {srv.name!r} is at {url}, not on this machine"
         if _proxied(url):
             return _PROXY       # before it is asked anything, with its key
+        if _covered_by_second_mac(srv, config):
+            return None
         # EXO answers locally and may run the model across other machines.
         if local.is_cluster(srv):
             return (f"{srv.name!r} may use other machines (EXO), or did not answer "

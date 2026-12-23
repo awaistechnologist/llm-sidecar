@@ -313,6 +313,29 @@ def test_a_local_second_mac_may_answer_local_only(net):
     assert done.served_by == "mac2" and ran(net) == (0, 1)
 
 
+def test_a_local_request_fails_over_when_this_macs_omlx_is_off(net, monkeypatch):
+    net.here.up = False
+    monkeypatch.setattr(private, "_not_running", lambda srv: True)
+    done = Sidecar(cfg(local=True)).complete("hi", model=MODEL, local_only=True)
+    assert done.served_by == "mac2" and ran(net) == (0, 1)
+
+
+def test_an_off_omlx_is_not_covered_unless_the_second_mac_is_local(net, monkeypatch):
+    net.here.up = False
+    monkeypatch.setattr(private, "_not_running", lambda srv: True)
+    with pytest.raises(private.LocalOnlyError):
+        Sidecar(cfg()).complete("hi", model=MODEL, local_only=True)
+    assert ran(net) == (0, 0)
+
+
+def test_a_slow_omlx_is_not_the_same_as_an_off_one(net, monkeypatch):
+    net.here.up = False         # does not answer, but something may be listening
+    monkeypatch.setattr(private, "_not_running", lambda srv: False)
+    with pytest.raises(private.LocalOnlyError):
+        Sidecar(cfg(local=True)).complete("hi", model=MODEL, local_only=True)
+    assert ran(net) == (0, 0)
+
+
 def test_a_local_second_mac_is_named_in_local_only_requests(net):
     done = Sidecar(cfg(local=True)).complete("hi", model="local/mac2/Only-There-4bit", local_only=True)
     assert done.served_by == "mac2" and ran(net) == (0, 1)

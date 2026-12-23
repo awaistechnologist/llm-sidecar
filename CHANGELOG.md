@@ -13,6 +13,12 @@ aimed at whoever reported it. State what changed, what now breaks, and what
 to do instead. Anything that does not demand a change belongs in Added,
 Fixed or Changed.
 
+## [0.17.2] — 2026-12-23
+
+### Fixed
+- With `mac set --local on`, a `local_only` request is no longer refused when oMLX on this Mac is switched off:
+  it goes to the second Mac over the cable. A server that is only slow, or that may be EXO, is still refused.
+
 ## [0.17.1] — 2026-12-23
 
 ### Added
