@@ -13,6 +13,17 @@ aimed at whoever reported it. State what changed, what now breaks, and what
 to do instead. Anything that does not demand a change belongs in Added,
 Fixed or Changed.
 
+## [Unreleased]
+
+### Added
+- `llm-sidecar mac set --local on`: a second Mac you own counts as part of the
+  local setup. `local_only` requests and the names `local`, `local-alt` and
+  `local-code` may then use it, over the cable only and never split. `local-alt`
+  prefers a model there. Off by default. An app's promise then reads "stays on
+  your local inference setup", not "stays on this Mac".
+- Guided setup on Apple Silicon offers oMLX as well as Ollama when nothing is
+  installed to run models, and warns when both are running.
+
 ## [0.17.0] — 2026-12-22
 
 ### Action required

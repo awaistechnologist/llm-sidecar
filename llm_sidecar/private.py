@@ -118,7 +118,7 @@ _PROXY = "a proxy is set for this address (add it to NO_PROXY)"
 
 def why_not(model: str, config: Config) -> str | None:
     """Why calling `model` would leave this machine, or None if it would not."""
-    from . import catalogue, local
+    from . import catalogue, local, macs
 
     if model.startswith(local.OLLAMA_PREFIX):
         url = config.ollama_host
@@ -138,6 +138,8 @@ def why_not(model: str, config: Config) -> str | None:
         if any(m.get("remote_host") for m in installed
                if str(m.get("name")).removesuffix(":latest") == name.removesuffix(":latest")):
             return "it is an Ollama cloud model"
+    elif macs.is_local_second(model, config):
+        pass                # the cable only: macs.first() enforces it
     elif local.is_server_model(model):
         try:
             srv, _ = local.resolve(model, config)

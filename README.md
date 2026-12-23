@@ -55,7 +55,8 @@ no extras to remember, every door works.
 
 `setup` is the guided first run. It looks at the machine, then asks only
 about what is missing: something to run models (it finds Ollama, oMLX, LM
-Studio and the like, or offers to install Ollama), a model that fits your
+Studio and the like, or offers to install Ollama, or oMLX on an Apple Silicon
+Mac with macOS 15 or later), a model that fits your
 memory, an embedding model, an optional OpenRouter key or Claude
 subscription, better search, the coding agent, and whether to start at
 login. Every download or install is shown as the command it will run and
@@ -734,7 +735,21 @@ llm-sidecar mac set --split off      # never split by itself; see below
 
 A locked tier or `--model` still decides the model. Over Wi-Fi, prompts,
 replies and the key are not encrypted. `local_only`, and the names `local`,
-`local-alt` and `local-code`, never use the other Mac. `llm-sidecar code`,
+`local-alt` and `local-code`, never use the other Mac, unless you say it is part
+of your local setup (next).
+
+**If both Macs are yours and always on:**
+
+```bash
+llm-sidecar mac set --local on
+```
+
+The other Mac then counts as local: `local_only` requests, and `local`,
+`local-alt` and `local-code`, may use it, so "stays on this machine" means
+**stays on your local inference setup**. An app that tells its users nothing
+leaves their Mac should say so in those words. `local-alt` prefers a model on
+the other Mac, which needs no swap with `local`. Even then it is the cable only,
+never Wi-Fi, and never a model split across both Macs. Off by default. `llm-sidecar code`,
 `bench` and embeddings use this Mac only, unless you name another by a full id.
 
 **When other apps have filled both Macs**, a model that fits on an empty one

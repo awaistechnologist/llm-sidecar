@@ -29,9 +29,13 @@ def _here(model: str, config: Config) -> bool:
     return private.why_not(model, config) is None
 
 
-def installed(config: Config) -> list[str]:
-    """Chat models on this machine, largest first."""
+def installed(config: Config, second_mac: bool = False) -> list[str]:
+    """Chat models on this machine, largest first. `second_mac` adds those on
+    a second Mac that counts as local (`mac set --local on`)."""
     models = catalogue.ollama_models(config) + local.models(config)
+    if second_mac:
+        with private.local_only():
+            models += macs.models(config)
     return [m for m in picker._local_for_tier(models, "powerful") if _here(m, config)]
 
 
@@ -64,6 +68,10 @@ def _runtime(model: str) -> str:
     return model.rsplit("/", 1)[0] if local.is_server_model(model) else "ollama"
 
 
+def _on_second_mac(model: str, config: Config) -> bool:
+    return macs.is_local_second(model, config)
+
+
 def _alternative(config: Config, general: str) -> str | None:
     """A different model from `general`, preferring another family, and among
     those the same runtime, which can swap one for the other in memory."""
@@ -75,8 +83,11 @@ def _alternative(config: Config, general: str) -> str | None:
             raise SidecarError(f"local_alt_model {chosen} is the same model as local ({general}).")
         return chosen
     family, weights = _identity(general)
-    others = [m for m in installed(config) if _identity(m)[1] != weights]
-    others.sort(key=lambda m: (_identity(m)[0] == family, _runtime(m) != _runtime(general)))
+    others = [m for m in installed(config, second_mac=True) if _identity(m)[1] != weights]
+    # Another family first, then one on the second Mac, which has no need to
+    # swap with `local`, then one on the same runtime as `local`.
+    others.sort(key=lambda m: (_identity(m)[0] == family, not _on_second_mac(m, config),
+                               _runtime(m) != _runtime(general)))
     return next(iter(others), None)
 
 

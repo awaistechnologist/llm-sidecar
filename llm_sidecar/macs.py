@@ -34,7 +34,7 @@ import subprocess
 import threading
 import time
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from urllib.parse import urlparse
 
 import httpx
@@ -81,6 +81,7 @@ class SecondMac:
     network: bool = False           # Wi-Fi or Ethernet when there is no cable
     pairs_with: str = "omlx"        # the local server it is a second copy of
     split: bool = True              # use a split model when neither has room
+    local: bool = False             # part of the local inference setup: local_only may use it, over the cable
 
 
 @dataclass(frozen=True)
@@ -212,7 +213,8 @@ def second(config: Config) -> SecondMac | None:
     use = spec.get("use") or "auto"
     return SecondMac(name=name, hosts=hosts, port=port, api_key=spec.get("api_key") or None,
                      use=use if use in USES else "off", network=spec.get("network") is True,
-                     pairs_with=spec.get("pairs_with") or "omlx", split=spec.get("split") is not False)
+                     pairs_with=spec.get("pairs_with") or "omlx", split=spec.get("split") is not False,
+                     local=spec.get("local") is True)
 
 
 def parse_host(text: str) -> tuple[str, int | None]:
@@ -440,6 +442,23 @@ def _there(mac: SecondMac, wire: str, why: str, fits: int | None = None,
     return Place(view.server, row["name"], remote=True, link=link, why=why)
 
 
+def for_request(mac: SecondMac) -> SecondMac | None:
+    """The second Mac as this request may use it. None when the request must
+    stay on this machine and the second Mac is not part of the local setup.
+    When it is, the cable only, and no split: a Wi-Fi hop or a model cut
+    across two Macs is not what that setting vouches for."""
+    if not private.model_here():
+        return mac
+    return replace(mac, network=False, split=False) if mac.local else None
+
+
+def is_local_second(model: str, config: Config) -> bool:
+    """Whether `model` is on a second Mac that counts as local."""
+    mac = second(config)
+    return bool(mac and mac.local and local.split(model)[0] == mac.name
+                and local.server(config, mac.name) is None)
+
+
 def first(model: str, config: Config, need: int | None = 0) -> Place | None:
     """Where to send a request for this model. None when no second Mac is
     involved, and the caller carries on as it always did. `need` is the room
@@ -452,11 +471,16 @@ def first(model: str, config: Config, need: int | None = 0) -> Place | None:
         return None
     if private.model_here():
         # local_only is a promise about this machine, and so are the names
-        # `local`, `local-alt` and `local-code`. The user's other Mac is
-        # still another machine.
-        if name == mac.name and local.server(config, name) is None:
-            raise private.LocalOnlyError(f"local_only: {model} (the second Mac) would leave this machine.")
-        return None
+        # `local`, `local-alt` and `local-code`, unless the user has said the
+        # second Mac is part of the local setup (`mac set --local on`).
+        usable = for_request(mac)
+        if usable is None:
+            if name == mac.name and local.server(config, name) is None:
+                raise private.LocalOnlyError(
+                    f"local_only: {model} (the second Mac) would leave this machine. "
+                    "To count it as local: llm-sidecar mac set --local on")
+            return None
+        mac = usable
 
     if name == mac.name and local.server(config, name) is None:
         # Named outright, so `manual` allows it and there is no choosing.
@@ -544,7 +568,8 @@ def _split(mac: SecondMac, view: View, row: dict | None, need: int | None, why: 
 def other(model: str, config: Config, tried: Place) -> Place | None:
     """The Mac not tried yet, after the first one failed, or None."""
     mac = second(config)
-    if mac is None or mac.use != "auto" or private.model_here():
+    mac = for_request(mac) if mac else None
+    if mac is None or mac.use != "auto":
         return None
     name, wire = local.split(model)
     if name != mac.pairs_with:
@@ -563,7 +588,8 @@ def models(config: Config, but_not: set[str] = frozenset()) -> list[ModelInfo]:
     those whose _tail() is in `but_not`. [] when it is away, not `auto`, or
     the request may not leave this machine."""
     mac = second(config)
-    if mac is None or mac.use != "auto" or private.model_here():
+    mac = for_request(mac) if mac else None
+    if mac is None or mac.use != "auto":
         return []
     seen = _look_there(mac)
     return [ModelInfo(id=local.model_id(mac.name, r["name"]), name=f"{r['name']} ({mac.name})",
@@ -814,7 +840,7 @@ def status(config: Config) -> dict | None:
         return None
     d = diagnose(config)
     out = {"name": mac.name, "hosts": list(mac.hosts), "port": mac.port, "use": mac.use,
-           "wifi": mac.network, "pairs_with": mac.pairs_with, **d,
+           "wifi": mac.network, "local": mac.local, "pairs_with": mac.pairs_with, **d,
            "models": [], "shared": [], "split": [], "busy": 0}
     if d["state"] != "ready":
         return out

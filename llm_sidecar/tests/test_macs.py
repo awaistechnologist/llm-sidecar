@@ -292,6 +292,65 @@ def test_local_only_never_uses_the_second_mac(net):
     assert ran(net) == (0, 0)
 
 
+# ── a second Mac that counts as local ────────────────────────────────────
+
+
+def test_local_is_off_unless_asked_for(net):
+    assert macs.second(cfg()).local is False
+    assert macs.second(cfg(local=True)).local is True
+    assert macs.second(cfg(local="yes")).local is False
+
+
+def test_a_local_second_mac_may_answer_local_only(net):
+    net.here.up = False
+    c = cfg(local=True)
+    with private.local_only():
+        place = macs.first(MODEL, c)
+        assert place is not None and place.remote
+        assert private.why_not(f"local/mac2/{QWEN}", c) is None
+    net.here.up, net.here.active = True, 1
+    done = Sidecar(c).complete("hi", model=MODEL, local_only=True)
+    assert done.served_by == "mac2" and ran(net) == (0, 1)
+
+
+def test_a_local_second_mac_is_named_in_local_only_requests(net):
+    done = Sidecar(cfg(local=True)).complete("hi", model="local/mac2/Only-There-4bit", local_only=True)
+    assert done.served_by == "mac2" and ran(net) == (0, 1)
+
+
+def test_local_only_still_refuses_it_when_not_local(net):
+    c = cfg()
+    assert private.why_not(f"local/mac2/{QWEN}", c) is not None
+    with private.local_only(), pytest.raises(private.LocalOnlyError, match="mac set --local on"):
+        macs.first(f"local/mac2/{QWEN}", c)
+
+
+def test_a_local_second_mac_is_the_cable_only(net):
+    net.links = {WIFI_IP: macs.NETWORK}
+    net.here.up = False
+    c = cfg(local=True, network=True)
+    with private.local_only():
+        place = macs.first(MODEL, c)
+        assert place is None or not place.remote
+        with pytest.raises(Exception):
+            macs.first(f"local/mac2/{QWEN}", c)
+    assert ran(net) == (0, 0)
+
+
+def test_a_local_second_mac_never_takes_a_split(net):
+    c = cfg(local=True)
+    with private.local_only():
+        assert macs.for_request(macs.second(c)).split is False
+    assert macs.for_request(macs.second(c)).network is False
+    assert macs.second(cfg(local=True, split=True)).split is True
+
+
+def test_its_models_are_listed_for_local_only_only_when_local(net):
+    with private.local_only():
+        assert macs.models(cfg()) == []
+        assert any("Only-There" in m.id for m in macs.models(cfg(local=True)))
+
+
 def test_the_local_name_stays_here_even_when_busy(net):
     net.here.active = 1
     Sidecar(cfg()).complete("hi", model="local")

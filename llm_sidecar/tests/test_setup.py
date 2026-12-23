@@ -35,6 +35,7 @@ def world(monkeypatch):
     monkeypatch.setattr(setup.shutil, "which", lambda name: f"/bin/{name}" if name in w["which"] else None)
     monkeypatch.setattr(setup.platform, "system", lambda: "Darwin")   # also on Windows CI
     monkeypatch.setattr(setup, "_apple_silicon", lambda: True)
+    monkeypatch.setattr(setup, "_omlx_fits", lambda: w.get("omlx_fits", False))
     monkeypatch.setattr(setup, "_ollama_running", lambda cfg: w["ollama"])
     monkeypatch.setattr(setup, "_wait_ollama", lambda cfg, seconds=20: w["ollama"])
     monkeypatch.setattr(setup, "_omlx_url", lambda: OMLX)
@@ -307,3 +308,29 @@ def test_omlx_that_is_installed_is_not_followed_by_an_offer_to_install_ollama(wo
     text = "\n".join(lines)
     assert "brew install ollama" not in text and "Start it, then: llm-sidecar setup" in text
     assert "at each login" in text                         # what a yes would have done
+
+
+def test_a_mac_that_can_run_omlx_is_offered_the_choice(world):
+    world["omlx_fits"] = True
+    world["servers_up"].add(OMLX)
+    ui, lines = make_ui(world, answers=["2", "y"])
+    cfg = Config()
+    setup.step_runtime(ui, cfg)
+    assert world["ran"] == ["brew tap jundot/omlx https://github.com/jundot/omlx",
+                            "brew install jundot/omlx/omlx", "omlx start"]
+    assert cfg.local_servers == {"omlx": OMLX}
+
+
+def test_ollama_stays_the_default_choice(world):
+    world["omlx_fits"] = True
+    ui, lines = make_ui(world, answers=["", ""])
+    setup.step_runtime(ui, Config())
+    assert world["ran"] == ["brew install ollama", "brew services start ollama"]
+
+
+def test_running_both_is_warned_about(world):
+    world["ollama"] = True
+    world["servers_up"].add(OMLX)
+    ui, lines = make_ui(world, answers=[])
+    setup.step_runtime(ui, Config(local_servers={"omlx": OMLX}))
+    assert any("both running" in line for line in lines)

@@ -129,6 +129,12 @@ def _apple_silicon() -> bool:
     return platform.system() == "Darwin" and platform.machine() == "arm64"
 
 
+def _omlx_fits() -> bool:
+    """oMLX needs Apple Silicon and macOS 15."""
+    major = platform.mac_ver()[0].split(".")[0]
+    return _apple_silicon() and major.isdigit() and int(major) >= 15
+
+
 def _ollama_running(cfg: Config) -> bool:
     from . import code
     return code.ollama_version(cfg) is not None
@@ -255,22 +261,44 @@ def step_runtime(ui: UI, cfg: Config) -> None:
             have = True
 
     if have:
+        if _ollama_running(cfg) and any(
+                s["running"] and s["name"] == "omlx" for s in local.status(cfg)):
+            ui.say(WARN, "Ollama and oMLX are both running. Neither sees the other's memory, "
+                         "so large models can be refused: keep them in one of the two")
         return
     ui.say(WARN, "nothing here can run a model yet")
-    if shutil.which("brew"):
-        if ui.confirm("Install Ollama, the simplest way to run models locally?", True,
-                      "brew install ollama && brew services start ollama"):
-            if ui.run(["brew", "install", "ollama"]) and ui.run(["brew", "services", "start", "ollama"]):
-                if _wait_ollama(cfg):
-                    ui.say(OK, "Ollama is running")
-                else:
-                    ui.say(WARN, "Ollama was installed but is not answering yet")
-    else:
+    if not shutil.which("brew"):
         ui.say(INFO, "install Ollama from https://ollama.com/download, then run this again")
         ui.later.append("install Ollama: https://ollama.com/download")
-    if _apple_silicon():
-        ui.say(INFO, "on Apple Silicon the MLX servers are an alternative and often faster: "
-                     "oMLX, LM Studio, mlx-lm. Start one, then: llm-sidecar local detect")
+        if _omlx_fits():
+            ui.say(INFO, "or, for large models on this Mac, oMLX: https://github.com/jundot/omlx")
+        return
+    if _omlx_fits() and ui.choose("Which should run your local models?", [
+            "Ollama: the simplest, and the usual choice",
+            "oMLX: built for Apple Silicon, for large models on this Mac"]) == 1:
+        _install_omlx(ui, cfg)
+        return
+    if ui.confirm("Install Ollama, the simplest way to run models locally?", True,
+                  "brew install ollama && brew services start ollama"):
+        if ui.run(["brew", "install", "ollama"]) and ui.run(["brew", "services", "start", "ollama"]):
+            if _wait_ollama(cfg):
+                ui.say(OK, "Ollama is running")
+            else:
+                ui.say(WARN, "Ollama was installed but is not answering yet")
+
+
+def _install_omlx(ui: UI, cfg: Config) -> None:
+    """Homebrew, from oMLX's own tap, as its README describes."""
+    steps = [["brew", "tap", "jundot/omlx", "https://github.com/jundot/omlx"],
+             ["brew", "install", "jundot/omlx/omlx"],
+             ["omlx", "start"]]          # also starts it at each login
+    shown = " && ".join(" ".join(c) for c in steps)
+    if not ui.confirm("Install oMLX and start it at each login?", True, shown):
+        return
+    if all(ui.run(c) for c in steps) and _wait_for(_omlx_url(), 90):
+        ui.say(OK, f"oMLX is up; added {_add_server(cfg, 'omlx', _omlx_url())}")
+    else:
+        ui.say(WARN, "oMLX is not answering yet. Try `omlx diagnose`, then: llm-sidecar setup")
 
 
 def _wait_ollama(cfg: Config, seconds: float = 20) -> bool:

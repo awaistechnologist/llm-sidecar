@@ -412,6 +412,8 @@ def _mac(args) -> int:
                 "use": args.use or "auto", "network": args.wifi == "on", "pairs_with": pair}
         if args.split:
             spec["split"] = args.split == "on"
+        if args.local:
+            spec["local"] = args.local == "on"
         if key:
             spec["api_key"] = key
         if local.server(cfg, pair) is None:
@@ -457,12 +459,14 @@ def _mac(args) -> int:
             current["use"] = args.use
         if args.split:
             current["split"] = args.split == "on"
+        if args.local:
+            current["local"] = args.local == "on"
         if args.api_key:
             current["api_key"] = args.api_key
         if args.port is not None:
             current["port"] = args.port
         if current == cfg.second_mac:
-            print("Nothing to change: give --use, --split, --wifi, --api-key or --port.", file=sys.stderr)
+            print("Nothing to change: give --use, --split, --wifi, --local, --api-key or --port.", file=sys.stderr)
             return 1
         if not apply(current):
             return 1
@@ -473,7 +477,8 @@ def _mac(args) -> int:
               "unencrypted. Use it on a network you trust.")
     print(f"\n{s['message']}")
     print(f"  use {s['use']} · {'cable, then Wi-Fi or Ethernet' if s['wifi'] else 'cable only'}"
-          + (f" · {s['address']}" if s["address"] else ""))
+          + (f" · {s['address']}" if s["address"] else "")
+          + (" · counts as local" if s.get("local") else ""))
     for m in s["models"]:
         both = m["name"] in s["shared"]
         tags = ("on both Macs" if both else f"only there: local/{s['name']}/{m['name']}") \
@@ -1123,6 +1128,9 @@ def main(argv: list[str] | None = None) -> int:
                     help="auto: when it helps; manual: only for local/<name>/<model>; off")
     mc.add_argument("--wifi", choices=["on", "off"], default=None,
                     help="also use it over Wi-Fi or Ethernet when there is no cable (default off)")
+    mc.add_argument("--local", choices=["on", "off"], default=None,
+                    help="count it as part of the local setup: local_only requests and the names "
+                         "local, local-alt and local-code may use it, over the cable only (default off)")
 
     al = sub.add_parser("allowances",
                         help="what each provider has left: credit, free requests, usage windows")
