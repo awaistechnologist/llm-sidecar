@@ -135,6 +135,17 @@ class ClaimVerdict:
     sources: list[str] = field(default_factory=list)
 
 
+def shorten(text: str, limit: int) -> str:
+    """`text` cut to about `limit` characters at a word, with an ellipsis, so
+    an error message does not stop mid-word."""
+    text = " ".join(str(text).split())
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    head, _, _ = cut.rpartition(" ")
+    return (head if len(head) > limit // 2 else cut).rstrip(" ,;:.") + "…"
+
+
 class SidecarError(Exception):
     """Base for every error this package raises deliberately."""
 

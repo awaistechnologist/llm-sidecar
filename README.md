@@ -320,6 +320,9 @@ them by its defaults. Check `version` on `GET /health` before relying on them.
 | any exact id | That model | depends | depends |
 | `auto`, or anything else | Your defaults: the pin, else the default budget | depends | depends |
 
+`auto` is not `local`. It follows the tier pins, which may all be one model, and
+it has no `fallback`. To be able to drop to a smaller model, ask for `local`.
+
 "No" is about the model. A web search you ask for, with `/v1/answer` or
 `/v1/verify`, sends the question or the claims out; `local_only` refuses it.
 
@@ -330,7 +333,8 @@ them by its defaults. Check `version` on `GET /health` before relying on them.
 - **Nothing is swapped behind your back.** A `local` name that cannot answer
   fails. Send `"fallback": true` to allow `local-alt` for `local`, `local` for
   `local-code`, and a local model for `free`. Exact names and `local-alt` are
-  never swapped. The reply's `model` says what answered.
+  never swapped. The reply's `model` says what answered. If `local` does not
+  fit in memory and you did not send `fallback`, the error says `no_room`.
 - **Without a cloud key**, `free` is a local model: there is nothing else.
 - `tier` (`fast`, `balanced`, `powerful`) can be sent beside a budget.
 - `local-alt` prefers another model family. Set `local_alt_model` to choose it.
@@ -346,8 +350,10 @@ and an argument a tool does not have is refused. On answer and verify a local na
 internet; `local_only` forbids it. `/ops/search` takes `exclude_domains`.
 
 A failed call says why in the `X-Sidecar-Error` header, or in `error.code` on a
-stream: `busy` (retry after `Retry-After`), `usage_limit`, `login` or
-`local_only`. Send `X-Sidecar-Caller: <your app>` so `usage` can say who asked.
+stream: `busy` (a queue; retry after `Retry-After`), `no_room` (HTTP 507: the
+model, or the prompt beside it, does not fit in memory, so waiting does not
+help; send `fallback`, ask for a smaller model, or close apps), `usage_limit`,
+`login` or `local_only`. Send `X-Sidecar-Caller: <your app>` so `usage` can say who asked.
 
 In code: `Sidecar(caller="my-app").complete(..., model="local")`. `stream` takes
 `local_only=True` as `complete` does.

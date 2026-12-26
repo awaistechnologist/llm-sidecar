@@ -41,7 +41,7 @@ import httpx
 
 from . import local, private, split
 from .config import Config
-from .types import ModelInfo, SidecarError
+from .types import ModelInfo, SidecarError, shorten
 
 logger = logging.getLogger("llm_sidecar.macs")
 
@@ -629,6 +629,15 @@ def _no_room(error: Exception | None) -> bool:
             or "memory guard" in said or "does not fit" in said)
 
 
+def _memory(error: Exception | None) -> bool:
+    """The refusal is about memory: the model or the prompt does not fit,
+    which waiting does not cure, as against a queue that is full."""
+    if not isinstance(error, httpx.HTTPStatusError):
+        return False
+    said = _said(error).lower()
+    return error.response.status_code == 507 or "memory guard" in said or "does not fit" in said
+
+
 def _said(error: Exception) -> str:
     """The server's own words where it gave some."""
     if isinstance(error, httpx.HTTPStatusError):
@@ -638,7 +647,7 @@ def _said(error: Exception) -> str:
             text = body.get("detail") or (err.get("message") if isinstance(err, dict) else err)
         except (ValueError, AttributeError, httpx.HTTPError):
             text = None
-        return f"HTTP {error.response.status_code}" + (f": {str(text)[:200]}" if text else "")
+        return f"HTTP {error.response.status_code}" + (f": {shorten(str(text), 500)}" if text else "")
     if isinstance(error, httpx.ConnectError):
         return "oMLX is not answering"
     return str(error) or type(error).__name__
@@ -653,13 +662,14 @@ def explain(error: Exception, model: str, config: Config, tried: Place,
         here, there = (_said(then), _said(error)) if tried.remote else (_said(error), _said(then))
     elif tried.remote:
         out = SecondMacError(f"{model} on {name}: {_said(error)}")
-        out.status = 503 if _no_room(error) else 0
+        out.status = 507 if _memory(error) else 503 if _no_room(error) else 0
         return out
     else:
         here = _said(error)
         there = diagnose(config, quick=True, model=model)["message"]
     out = SecondMacError(f"{model} could not run on either Mac. This Mac: {here}. {name}: {there}")
-    out.status = 503 if _no_room(error) or _no_room(then) else 0
+    out.status = (507 if _memory(error) or _memory(then) else
+                  503 if _no_room(error) or _no_room(then) else 0)
     return out
 
 

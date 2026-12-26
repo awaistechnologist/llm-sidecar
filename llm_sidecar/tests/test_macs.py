@@ -467,7 +467,7 @@ def test_the_error_says_what_happened_on_each(net):
         client.complete(ASK, MODEL, cfg())
     said = str(e.value)
     assert "does not fit" in said and "oMLX is not answering on port 8000" in said
-    assert e.value.status == 503                  # the daemon calls that busy
+    assert e.value.status == 507                  # the daemon calls that no_room
 
 
 def test_both_failing_says_both(net):

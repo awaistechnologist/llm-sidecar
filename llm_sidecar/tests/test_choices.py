@@ -139,11 +139,31 @@ def test_the_daemon_keeps_local_names_on_this_machine(machine, monkeypatch):
     assert r["model"] == OTHER and r["x_sidecar"]["local_only"]
 
 
-def test_a_full_machine_says_busy(machine, monkeypatch):
+def test_a_full_machine_says_no_room_not_busy(machine, monkeypatch):
     answers(monkeypatch, failing={BIG})
+    r = post(served(), model="local")
+    assert r.status_code == 507
+    assert r.headers["x-sidecar-error"] == "no_room" and "retry-after" not in r.headers
+    assert "fallback" in r.json()["detail"] and "local-alt" in r.json()["detail"]
+
+
+def test_a_busy_queue_still_says_busy(machine, monkeypatch):
+    def refuse(*a, **k):
+        raise client.UpstreamError("queue full", status=429)
+
+    monkeypatch.setattr(client, "complete", refuse)
     r = post(served(), model="local")
     assert r.status_code == 503
     assert r.headers["x-sidecar-error"] == "busy" and r.headers["retry-after"]
+
+
+def test_error_text_is_cut_at_a_word():
+    from llm_sidecar.types import shorten
+    said = "Model does not fit. Close other apps to free RAM (macOS and other apps leave oMLX 17.28GB of the 33.00GB static)"
+    out = shorten(said, 100)
+    assert out.endswith("…") and len(out) <= 101
+    assert out[:-1] in said and not out[:-1].endswith(("33.00GB st", "GB sta"))
+    assert shorten("short", 100) == "short"
 
 
 def test_a_stream_reports_its_error_and_falls_back(machine, monkeypatch):
@@ -154,7 +174,7 @@ def test_a_stream_reports_its_error_and_falls_back(machine, monkeypatch):
 
     monkeypatch.setattr(client, "stream", stream)
     app = served()
-    assert '"code": "busy"' in post(app, model="local", stream=True).text
+    assert '"code": "no_room"' in post(app, model="local", stream=True).text
     text = post(app, model="local", stream=True, fallback=True).text
     assert "ok" in text and OTHER in text and "llm-sidecar error" not in text
 
@@ -175,7 +195,7 @@ def test_search_can_leave_sites_out(monkeypatch):
     assert [r.url for r in got] == ["https://notsnopes.com/b", "https://example.org/c"]
 
 
-def test_a_memory_guard_400_is_busy_and_says_why(machine, monkeypatch):
+def test_a_memory_guard_400_is_no_room_and_says_why(machine, monkeypatch):
     def refuse(*a, **k):
         request = httpx.Request("POST", "http://127.0.0.1:8000/v1/chat/completions")
         response = httpx.Response(400, request=request, json={
@@ -184,7 +204,7 @@ def test_a_memory_guard_400_is_busy_and_says_why(machine, monkeypatch):
 
     monkeypatch.setattr(client, "complete", refuse)
     r = post(served(), model="local")
-    assert r.status_code == 503 and r.headers["x-sidecar-error"] == "busy"
+    assert r.status_code == 507 and r.headers["x-sidecar-error"] == "no_room"
     assert "memory guard" in r.json()["detail"]
 
 

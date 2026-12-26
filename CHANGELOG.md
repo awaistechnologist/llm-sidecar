@@ -13,6 +13,18 @@ aimed at whoever reported it. State what changed, what now breaks, and what
 to do instead. Anything that does not demand a change belongs in Added,
 Fixed or Changed.
 
+## [0.17.3] — 2026-12-26
+
+### Action required
+- **You retry when `X-Sidecar-Error` is `busy`, and a local model that does not fit used to arrive as `busy`.**
+  A refusal for want of memory (oMLX's memory guard, "does not fit", HTTP 507, on either Mac) is now
+  `no_room`, HTTP 507, with no `Retry-After`. Do not wait and retry. Send `"fallback": true` with
+  `local`, ask for a smaller model such as `local-alt`, or close apps. `busy` remains for a full queue
+  (429, 503).
+
+### Fixed
+- Error messages from a model server were cut at a fixed length, mid-word. They are cut at a word now.
+
 ## [0.17.2] — 2026-12-23
 
 ### Fixed

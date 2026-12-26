@@ -36,7 +36,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import Sidecar, __version__, caller, choices, claude_api, claude_cli, client, local, macs, private
 from .config import Config
-from .types import NoWorkingModel, SidecarError
+from .types import NoWorkingModel, SidecarError, shorten
 
 logger = logging.getLogger("llm_sidecar.daemon")
 
@@ -266,13 +266,17 @@ def server_said(e: Exception) -> str:
         body = response.json()
         error = body.get("error")
         said = error.get("message") if isinstance(error, dict) else error
-        return str(said or body.get("detail") or "")[:400]
+        return shorten(str(said or body.get("detail") or ""), 500)
     except Exception:       # not JSON, or a stream body never read
         return ""
 
 
 def error_code(e: Exception) -> str | None:
-    """busy | usage_limit | login | local_only, or None for anything else."""
+    """busy | no_room | usage_limit | login | local_only, or None for anything else.
+
+    `busy` is worth asking again soon. `no_room` is not: the model, or this
+    prompt beside it, does not fit in the memory there is, and that changes
+    when something is closed, not in half a minute."""
     if isinstance(e, claude_cli.ClaudeCliLimitError | claude_api.ClaudeApiBudgetError):
         return "usage_limit"
     if isinstance(e, claude_cli.ClaudeCliAuthError | claude_api.ClaudeApiAuthError):
@@ -285,8 +289,9 @@ def error_code(e: Exception) -> str | None:
     # 507 is a local server with no room for the model. oMLX refuses a prompt
     # that would not fit with a 400, and only the body says so.
     said = server_said(e).lower()
-    if (isinstance(e, NoWorkingModel) or status in (429, 503, 507)
-            or "memory guard" in said or "does not fit" in said):
+    if status == 507 or "memory guard" in said or "does not fit" in said:
+        return "no_room"
+    if isinstance(e, NoWorkingModel) or status in (429, 503):
         return "busy"
     return None
 
@@ -299,10 +304,15 @@ def failure(e: Exception) -> HTTPException:
     if code == "busy":
         status = 503
         headers["Retry-After"] = str(BUSY_RETRY_S)
+    elif code == "no_room":
+        status = 507
     else:
         status = getattr(e, "http_status", 400) if isinstance(e, SidecarError) else 502
     detail = (str(e) if isinstance(e, SidecarError | NoWorkingModel)
               else f"Upstream call failed: {server_said(e) or e}")
+    if code == "no_room":
+        detail += (" To get an answer anyway: send fallback true with the model local, "
+                   "or ask for a smaller model such as local-alt.")
     return HTTPException(status_code=status, detail=detail, headers=headers or None)
 
 
