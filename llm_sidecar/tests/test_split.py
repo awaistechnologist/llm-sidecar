@@ -792,3 +792,53 @@ def test_a_split_that_is_answering_is_left_alone(two, monkeypatch):
     with pytest.raises(Exception):
         client.complete(ASK, OTHER, cfg())
     assert not two.unloaded
+
+
+# ── a model with no room for its prompt is loaded again ──────────────────
+
+
+def stale(n, monkeypatch):
+    """This Mac holds the model and refuses every prompt until it is reloaded."""
+    name = f"mlx-community--{QWEN}"
+    n.here.models[name]["loaded"] = True
+    answer, post = n.here.answer, httpx.post
+
+    def refuse(method, url, body, headers):
+        if url.endswith("/v1/chat/completions") and n.here.models[name]["loaded"]:
+            n.here.asked.append(body)
+            return httpx.Response(400, json={"detail": "oMLX prefill memory guard rejected this prompt"},
+                                  request=httpx.Request(method, url))
+        return answer(method, url, body, headers)
+    n.here.answer = refuse
+
+    def unload(url, **k):
+        if url.endswith(f"{name}/unload"):
+            n.unloaded.append(url)
+            n.here.models[name]["loaded"] = False
+            return httpx.Response(200, json={}, request=httpx.Request("POST", url))
+        return post(url, **k)
+    monkeypatch.setattr(httpx, "post", unload)
+    monkeypatch.setattr(client, "IMAGES_SETTLE_S", 0.0)
+    return name
+
+
+def test_a_model_refusing_its_prompt_is_loaded_again(two, monkeypatch):
+    name = stale(two, monkeypatch)
+    client.complete(ASK, MODEL, cfg())
+    assert len(two.unloaded) == 1 and set(where(two)[0]) == {name} and not two.there.asked
+
+
+def test_a_stream_refusing_its_prompt_is_loaded_again(two, monkeypatch):
+    stale(two, monkeypatch)
+
+    async def read():
+        return [e async for e in client.stream(ASK, MODEL, cfg())]
+    asyncio.run(read())
+    assert len(two.unloaded) == 1 and not two.there.asked
+
+
+def test_a_busy_mac_does_not_reload(two, monkeypatch):
+    name = stale(two, monkeypatch)
+    two.here.active = 1
+    client.complete(ASK, MODEL, cfg())
+    assert not two.unloaded and two.there.asked

@@ -459,9 +459,12 @@ def _complete_on_a_mac(place: macs.Place, messages: Messages, model: str, config
         try:
             return ask()
         except Exception as e:
-            if at.split or not macs.stop_split(model, config, e):
+            if not at.split and macs.stop_split(model, config, e):
+                logger.info("an idle split gave way to %s", model)
+            elif macs.drop_loaded(at, e):
+                logger.info("loading %s again on %s: no room for the prompt", model, at.label)
+            else:
                 raise
-            logger.info("an idle split gave way to %s", model)
         time.sleep(IMAGES_SETTLE_S)
         return ask()
 
@@ -755,6 +758,7 @@ async def _stream_on_a_mac(place: macs.Place, messages: Messages, model: str, co
     failed: Exception | None = None
     second: Exception | None = None
     tried, last, shared = place, False, False
+    reloaded: set[str] = set()      # each Mac once
     while True:
         started = told = False
         if place.why:
@@ -781,6 +785,11 @@ async def _stream_on_a_mac(place: macs.Place, messages: Messages, model: str, co
                 raise
             if not place.split and await asyncio.to_thread(macs.stop_split, model, config, e):
                 logger.info("an idle split gave way to %s", model)
+                await asyncio.sleep(IMAGES_SETTLE_S)
+                continue
+            if place.server.url not in reloaded and await asyncio.to_thread(macs.drop_loaded, place, e):
+                reloaded.add(place.server.url)
+                logger.info("loading %s again on %s: no room for the prompt", model, place.label)
                 await asyncio.sleep(IMAGES_SETTLE_S)
                 continue
             if last:

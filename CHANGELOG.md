@@ -13,6 +13,13 @@ aimed at whoever reported it. State what changed, what now breaks, and what
 to do instead. Anything that does not demand a change belongs in Added,
 Fixed or Changed.
 
+## [0.17.6] — 2026-12-30
+
+### Fixed
+
+- A model loaded right after another one left could be refused every prompt (oMLX's prefill memory guard). It
+  is now unloaded and loaded again, once, when its Mac is idle.
+
 ## [0.17.5] — 2026-12-30
 
 ### Changed

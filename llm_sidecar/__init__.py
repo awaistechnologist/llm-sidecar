@@ -61,7 +61,7 @@ from .types import (
 
 logger = logging.getLogger("llm_sidecar")
 
-__version__ = "0.17.5"
+__version__ = "0.17.6"
 
 __all__ = [
     "Sidecar",

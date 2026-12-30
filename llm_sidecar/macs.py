@@ -623,6 +623,20 @@ def stop_split(model: str, config: Config, error: Exception) -> bool:
     return bool(held) and unload_idle(replace(view, rows=held))
 
 
+def drop_loaded(place: Place, error: Exception) -> bool:
+    """Unload the model that was asked for, after its own Mac refused it for
+    memory while holding it. True when it was unloaded. Loaded just after
+    another model left, oMLX can count memory it has not given back, and then
+    has no room for any prompt until the model is loaded again."""
+    if place.split or not _memory(error) or _running(place.server.url):
+        return False
+    view = look(place.server, HERE_TIMEOUT)
+    if view is None or view.active:
+        return False
+    row = view.row(place.wire)
+    return bool(row and row["loaded"]) and unload_idle(replace(view, rows=[row]))
+
+
 def models(config: Config, but_not: set[str] = frozenset()) -> list[ModelInfo]:
     """Chat models on the second Mac, as local/<its name>/<model>, without
     those whose _tail() is in `but_not`. [] when it is away, not `auto`, or
