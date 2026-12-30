@@ -13,6 +13,14 @@ aimed at whoever reported it. State what changed, what now breaks, and what
 to do instead. Anything that does not demand a change belongs in Added,
 Fixed or Changed.
 
+## [0.17.7] — 2026-12-30
+
+### Fixed
+
+- A memory refusal no longer switches a model's thinking back on. A 400 from oMLX's prefill guard was taken for a
+  server refusing the no-think fields: once the retry without them worked, they were left off until a restart,
+  and a thinking model could spend all of `max_tokens` without answering.
+
 ## [0.17.6] — 2026-12-30
 
 ### Fixed

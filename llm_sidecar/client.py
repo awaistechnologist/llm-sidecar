@@ -434,7 +434,8 @@ def complete(
                                 retry_on_throttle=retry_on_throttle,
                                 response_format=response_format, extra=extra, _placed=True,
                                 _bare=_bare, _at=_at)
-            if local.is_server_model(model) and local.refused_extras(model, payload, status):
+            if (local.is_server_model(model) and not macs._memory(e)
+                    and local.refused_extras(model, payload, status)):
                 # Perhaps a strict server rejecting the no-think fields.
                 # Once more without them.
                 return complete(messages, model, config, max_tokens=max_tokens,
@@ -733,6 +734,7 @@ async def stream(
                         yield event
                     return
                 if not emitted and local.is_server_model(model) \
+                        and not macs._memory(e) \
                         and local.refused_extras(model, payload, status):
                     # Perhaps a strict server rejecting the no-think
                     # fields; start over without them.

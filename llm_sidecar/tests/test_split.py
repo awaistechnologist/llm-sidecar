@@ -842,3 +842,39 @@ def test_a_busy_mac_does_not_reload(two, monkeypatch):
     two.here.active = 1
     client.complete(ASK, MODEL, cfg())
     assert not two.unloaded and two.there.asked
+
+
+# ── a memory refusal says nothing about the no-think fields ──────────────
+
+
+def once(n):
+    """This Mac refuses one prompt for memory, then answers."""
+    answer, left = n.here.answer, [1]
+
+    def refuse(method, url, body, headers):
+        if url.endswith("/v1/chat/completions") and left:
+            left.pop()
+            n.here.asked.append(body)
+            return httpx.Response(400, json={"detail": "oMLX prefill memory guard rejected this prompt"},
+                                  request=httpx.Request(method, url))
+        return answer(method, url, body, headers)
+    n.here.answer = refuse
+
+
+def test_a_memory_refusal_does_not_switch_thinking_back_on(two):
+    once(two)
+    client.complete(ASK, MODEL, cfg())
+    client.complete(ASK, MODEL, cfg())
+    assert not local._plain
+    assert all(b["enable_thinking"] is False for b in two.here.asked + two.there.asked)
+
+
+def test_a_memory_refusal_on_a_stream_does_not_either(two):
+    once(two)
+
+    async def read():
+        return [e async for e in client.stream(ASK, MODEL, cfg())]
+    asyncio.run(read())
+    asyncio.run(read())
+    assert not local._plain
+    assert all(b["enable_thinking"] is False for b in two.here.asked + two.there.asked)

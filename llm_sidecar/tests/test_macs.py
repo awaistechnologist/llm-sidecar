@@ -400,8 +400,8 @@ def test_unloading_does_not_reach_across(net):
 def test_a_failure_here_is_tried_there(net, fail):
     net.here.fail = fail
     assert client.complete(ASK, MODEL, cfg()).served_by == "mac2"
-    # A 400 is asked once more here first, without the no-think fields.
-    assert ran(net) == (2 if isinstance(fail, tuple) and fail[0] == 400 else 1, 1)
+    # A memory refusal is not mistaken for a refusal of the no-think fields.
+    assert ran(net) == (1, 1)
 
 
 @pytest.mark.parametrize("how", ["complete", "stream", "probe"])
