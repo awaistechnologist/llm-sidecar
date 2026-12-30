@@ -13,6 +13,18 @@ aimed at whoever reported it. State what changed, what now breaks, and what
 to do instead. Anything that does not demand a change belongs in Added,
 Fixed or Changed.
 
+## [0.17.9] — 2026-12-30
+
+### Added
+
+- `llm-sidecar code --alt`: a second coding model, `code_alt_model`, or else the model `local` stands for.
+
+### Fixed
+
+- `llm-sidecar code` went straight to the local server on this Mac, so it could not use a second Mac or a split and
+  failed with a memory refusal whenever this Mac was full. With the sidecar running it now goes through it, by the
+  model's full name and with `local_only`.
+
 ## [0.17.8] — 2026-12-30
 
 ### Fixed

@@ -446,6 +446,36 @@ def test_code_on_a_served_model_needs_no_ollama_and_makes_no_copy(fake, cfg, cod
     assert "reasoning" not in provider["generationConfig"]
 
 
+SIDECAR = "http://127.0.0.1:4001"
+
+
+def test_code_goes_through_the_sidecar_when_it_is_running(fake, cfg, code, monkeypatch):
+    """Straight to the server it could only use this Mac: no second Mac, no split."""
+    monkeypatch.setattr(code, "sidecar_url", lambda config: SIDECAR)
+    p = code.prepare(cfg, model="local/omlx/qwen4-35b")
+    provider = json.loads(open(p["settings"]).read())["modelProviders"]["openai"][0]
+    assert provider["baseUrl"] == f"{SIDECAR}/v1" and provider["id"] == "local/omlx/qwen4-35b"
+    assert provider["generationConfig"]["extra_body"]["local_only"] is True
+
+
+def test_code_through_the_sidecar_does_not_need_this_macs_server(fake, cfg, code, monkeypatch):
+    monkeypatch.setattr(code, "sidecar_url", lambda config: SIDECAR)
+    fake.down.add(OMLX)
+    assert code.prepare(cfg, model="local/omlx/qwen4-35b")["sidecar"] == SIDECAR
+
+
+def test_code_alt_is_the_second_coding_model(fake, cfg, code):
+    cfg.code_model, cfg.code_alt_model = "local/omlx/qwen4-35b", "local/omlx/Qwen3.8-27B-4bit"
+    assert code.prepare(cfg, alt=True)["variant"] == "Qwen3.8-27B-4bit"
+    assert code.prepare(cfg)["variant"] == "qwen4-35b"
+
+
+def test_code_alt_without_a_second_model_says_so(fake, cfg, code):
+    cfg.code_model = cfg.models["balanced"] = "local/omlx/qwen4-35b"
+    with pytest.raises(code.CodeError, match="code_alt_model"):
+        code.prepare(cfg, alt=True)
+
+
 def test_code_is_told_the_smaller_of_the_context_asked_for_and_the_models(fake, cfg, code):
     fake.status[2]["model_context_length"] = 32768
     assert code.prepare(cfg, model="local/omlx/Qwen3.8-27B-4bit")["context"] == 32768

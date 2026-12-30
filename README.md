@@ -908,6 +908,13 @@ llm-sidecar local add omlx http://127.0.0.1:8000
 llm-sidecar code --model local/omlx/Qwen4-35B-A3B-4bit     # or set code_model
 ```
 
+When the sidecar is running, the agent goes through it, so the model runs on
+whichever Mac has room, or split across both where that is set up
+([two Macs](#two-macs)). It is asked for by its full name and with
+`local_only`, so no other model answers and nothing leaves your machines.
+`llm-sidecar code --alt` uses a second coding model: `code_alt_model`, or else
+the model `local` stands for.
+
 No copy of the model is made, because the server serves it at the context it
 was built for; the agent is told the smaller of `code_context` and the
 model's own. A server's API key reaches the agent through its environment and

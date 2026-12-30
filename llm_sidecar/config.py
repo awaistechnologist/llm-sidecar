@@ -99,6 +99,8 @@ class Config:
 
     # ── code (llm-sidecar code: Qwen Code on a local model) ───────────────
     code_model: str = "qwen3.6:35b"
+    # `llm-sidecar code --alt`: a second coding model. "" is the model `local` stands for.
+    code_alt_model: str = ""
     # What `local-alt` means. Unset picks an installed model different from
     # `local`; see choices.py.
     local_alt_model: str = ""

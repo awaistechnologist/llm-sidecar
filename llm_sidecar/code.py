@@ -129,10 +129,21 @@ def ensure_variant(config: Config, model: str, context: int) -> str:
     return name
 
 
+def sidecar_url(config: Config) -> str | None:
+    """The sidecar's own address when it is running, or None. Through it a
+    model on a local server can run on either Mac, or split across both."""
+    url = f"http://127.0.0.1:{config.daemon_port}"
+    try:
+        r = httpx.get(f"{url}/health", timeout=2.0)
+        return url if r.status_code == 200 and r.json().get("ok") else None
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return None
+
+
 def settings(config: Config, model_id: str, context: int,
-             server: local.Server | None = None) -> dict:
-    """Qwen Code's settings.json: one local provider (Ollama, or `server`),
-    nothing sent anywhere else."""
+             server: local.Server | None = None, sidecar: str | None = None) -> dict:
+    """Qwen Code's settings.json: one local provider (Ollama, `server`, or
+    the sidecar in front of it), nothing sent anywhere else."""
     generation = {
         # A local model reads a long agent prompt slowly; generous
         # timeouts so a first turn is not cut off mid-read.
@@ -147,7 +158,12 @@ def settings(config: Config, model_id: str, context: int,
         # thinks by default thinking.
         generation["reasoning"] = False
         generation["extra_body"] = dict(local.NO_THINK)
-    if server is None:
+    if sidecar:
+        # The sidecar refuses to send it anywhere the user has not called local.
+        generation["extra_body"] = {**generation.get("extra_body", {}), "local_only": True}
+        key_env, key, base, where = (SERVER_KEY_ENV, "local", f"{sidecar}/v1",
+                                     "through llm-sidecar, local")
+    elif server is None:
         key_env, key, base, where = ("OLLAMA_API_KEY", "ollama",
                                      f"{config.ollama_host.rstrip('/')}/v1", "Ollama, local")
     else:
@@ -255,17 +271,23 @@ def prepare_server(config: Config, model: str, context: int, exe: str) -> dict:
     except SidecarError as e:
         raise CodeError(str(e)) from e
     rows = local.listing(srv, timeout=5.0)
-    if rows is None:
+    # Only for a server on this Mac: to one elsewhere the request goes as named.
+    sidecar = sidecar_url(config) if srv.on_this_machine else None
+    if rows is None and not sidecar:
         raise CodeError(f"{srv.name} is not running at {srv.url}.")
-    row = next((r for r in rows if r["name"] == wire), None)
-    if row is None or row["kind"] != "chat":
+    row = next((r for r in rows or [] if r["name"] == wire), None)
+    if rows is not None and (row is None or row["kind"] != "chat"):
         have = ", ".join(r["name"] for r in rows if r["kind"] == "chat") or "none"
         raise CodeError(f"{srv.name} does not serve a chat model named {wire!r}. It has: {have}")
-    if row["context_length"]:
+    if row and row["context_length"]:
         context = min(context, row["context_length"])
-    path = write_settings(settings(config, wire, context, server=srv))
+    if sidecar:
+        # By its full name: the sidecar then picks the Mac, and never another model.
+        path = write_settings(settings(config, model, context, sidecar=sidecar))
+    else:
+        path = write_settings(settings(config, wire, context, server=srv))
     return {"qwen": exe, "model": model, "variant": wire, "context": context,
-            "settings": str(path), "ollama": None, "server": srv, "row": row}
+            "settings": str(path), "ollama": None, "server": srv, "row": row, "sidecar": sidecar}
 
 
 def make_room_server(config: Config, model: str, row: dict) -> str | None:
@@ -308,9 +330,26 @@ def make_room_server(config: Config, model: str, row: dict) -> str | None:
             f"It may be slow, or make the Mac swap; closing an app first will help.")
 
 
-def prepare(config: Config, model: str | None = None, context: int | None = None) -> dict:
+def alt_model(config: Config) -> str:
+    """The second coding model, for `code --alt`: `code_alt_model`, or else
+    the model `local` stands for."""
+    if config.code_alt_model:
+        return config.code_alt_model
+    from . import choices
+    try:
+        model = choices.resolve(choices.LOCAL, config)
+    except SidecarError as e:
+        raise CodeError(f"no second coding model: {e} Set one with code_alt_model.") from e
+    if model == choices._code(config):
+        raise CodeError("the second coding model would be the first one again. "
+                        "Set another with code_alt_model.")
+    return model.removeprefix(local.OLLAMA_PREFIX)
+
+
+def prepare(config: Config, model: str | None = None, context: int | None = None,
+            alt: bool = False) -> dict:
     """Everything up to starting the agent. Returns what `run` needs."""
-    model = model or config.code_model
+    model = model or (alt_model(config) if alt else config.code_model)
     context = int(context or config.code_context)
     exe = qwen_binary()
     if exe is None:
@@ -330,16 +369,36 @@ def prepare(config: Config, model: str | None = None, context: int | None = None
             "settings": str(path), "ollama": version}
 
 
+def _second(config: Config):
+    """The second Mac a local-only request may use, or None."""
+    from . import macs
+    mac = macs.second(config)
+    return mac if mac and mac.local and mac.use != "off" else None
+
+
+def _where(config: Config, srv: local.Server, wire: str) -> str:
+    mac = _second(config)
+    if mac is None:
+        return "this Mac, through llm-sidecar"
+    from . import macs, split
+    view = macs.look(srv, macs.HERE_TIMEOUT) if mac.split else None
+    both = ", or split across both" if view and split.row_for(view, wire) else ""
+    return f"this Mac or {mac.name}, whichever has room, through llm-sidecar{both}"
+
+
 def run(config: Config, model: str | None = None, context: int | None = None,
-        args: list[str] | None = None, check: bool = False, out=print) -> int:
+        args: list[str] | None = None, check: bool = False, out=print, alt: bool = False) -> int:
     try:
-        p = prepare(config, model, context)
+        p = prepare(config, model, context, alt=alt)
     except (CodeError, httpx.HTTPError) as e:
         out(f"error: {e}")
         return 1
     srv = p.get("server")
     if srv is None:
         out(f"model   : {p['model']} at {p['context'] // 1024}K context (Ollama {p['ollama']}, local)")
+    elif p.get("sidecar"):
+        out(f"model   : {p['variant']} at {p['context'] // 1024}K context ({srv.name}, local)")
+        out("runs on : " + _where(config, srv, p["variant"]))
     else:
         where = "local" if srv.on_this_machine else f"at {srv.url}: your code leaves this machine"
         out(f"model   : {p['variant']} at {p['context'] // 1024}K context ({srv.name}, {where})")
@@ -347,12 +406,17 @@ def run(config: Config, model: str | None = None, context: int | None = None,
     out("privacy : statistics, telemetry, update checks and catalogue download off")
     if check:
         return 0
-    note = (make_room(config, p["model"], p["variant"]) if srv is None
-            else make_room_server(config, p["model"], p["row"]))
+    if srv is None:
+        note = make_room(config, p["model"], p["variant"])
+    elif p.get("sidecar") and (_second(config) or not p["row"]):
+        note = None     # the sidecar finds the room, on whichever Mac has it
+    else:
+        note = make_room_server(config, p["model"], p["row"])
     if note:
         out(f"memory  : {note}")
     out("The first reply takes a while: the model is loading and reading the agent's instructions.\n")
     sys.stdout.flush()
     os.execve(p["qwen"], [p["qwen"], *(args or [])],
-              child_env(server_key=srv.api_key if srv else None))
+              child_env(server_key=(config.daemon_token if p.get("sidecar") else srv.api_key)
+                        if srv else None))
     return 0   # not reached

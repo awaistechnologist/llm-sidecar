@@ -1101,6 +1101,8 @@ def main(argv: list[str] | None = None) -> int:
     co = sub.add_parser("code", help="a coding agent (Qwen Code) on a local model; nothing leaves the Mac")
     co.add_argument("--model", default=None,
                     help="Ollama model, or local/<server>/<model> (default: config code_model)")
+    co.add_argument("--alt", action="store_true",
+                    help="use the second coding model (config code_alt_model, else the model `local` stands for)")
     co.add_argument("--context", type=int, default=None, help="context length in tokens (default 65536)")
     co.add_argument("--check", action="store_true", help="set everything up and report, without starting")
     co.add_argument("--no-thinking", action="store_true", dest="no_thinking",
@@ -1278,7 +1280,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.no_thinking:
             cfg.code_thinking = False
         return code.run(cfg, model=args.model, context=args.context,
-                        args=extra, check=args.check)
+                        args=extra, check=args.check, alt=args.alt)
     if args.cmd == "sum":
         return _summarise(args)
     if args.cmd == "image":
