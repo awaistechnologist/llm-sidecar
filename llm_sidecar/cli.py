@@ -665,6 +665,19 @@ def _config(args) -> int:
             print("  llm-sidecar ask --model claude-api/haiku \"...\"")
         return 0 if info["sdk"] and (not info["enabled"] or info["credentials"]) else 1
 
+    if args.action == "images-yield":
+        want = (args.value or "").strip().lower()
+        if want not in ("on", "off", ""):
+            print("Use: llm-sidecar config images-yield on|off", file=sys.stderr)
+            return 1
+        if want:
+            cfg.images_yield = (want == "on")
+            print(f"Saved to {config_mod.save(cfg, only=('images_yield',))}")
+            _tell_daemon(cfg, "/config/images-yield", {"enabled": cfg.images_yield})
+        print("An idle image model gives way when a local model needs the memory: "
+              + ("on" if cfg.images_yield else "off"))
+        return 0
+
     if args.action == "claude-cli":
         from . import claude_cli
 
@@ -1149,7 +1162,8 @@ def main(argv: list[str] | None = None) -> int:
     cf = sub.add_parser("config", help="set your API key, budget, and see what's configured")
     cf.add_argument("action",
                     choices=["key", "budget", "tier", "show", "clear-key", "claude-cli",
-                             "claude-api", "claude-api-credit", "claude-api-reset-day"])
+                             "claude-api", "claude-api-credit", "claude-api-reset-day",
+                             "images-yield"])
     cf.add_argument("value", nargs="?", default="")
     cf.add_argument("model", nargs="?", default="",
                     help="for `config tier`: a model id, or auto to pick by budget")

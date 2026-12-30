@@ -358,6 +358,12 @@ help; send `fallback`, ask for a smaller model, or close apps), `usage_limit`,
 In code: `Sidecar(caller="my-app").complete(..., model="local")`. `stream` takes
 `local_only=True` as `complete` does.
 
+**Pictures and language models on one Mac.** An image model stays in memory
+for a few minutes after a picture, and can leave a large language model with no
+room. `llm-sidecar config images-yield on` lets an idle one give way: a call
+refused for memory drops it and is made once more, and the next picture loads it
+again. One that is drawing is left alone. Off by default.
+
 ## How a model gets chosen
 
 Behind the budgets and tiers there are two questions. **Tier** = how capable. **Budget** = what it may cost.

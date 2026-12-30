@@ -13,6 +13,13 @@ aimed at whoever reported it. State what changed, what now breaks, and what
 to do instead. Anything that does not demand a change belongs in Added,
 Fixed or Changed.
 
+## [0.17.4] — 2026-12-30
+
+### Added
+- `llm-sidecar config images-yield on`: when this Mac refuses a local model for want of memory, an image model
+  the sidecar is holding but not using is dropped and the call is made once more. The next picture loads it
+  again. Off by default; a picture being drawn is never interrupted.
+
 ## [0.17.3] — 2026-12-26
 
 ### Action required

@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import sys
 import time
 from typing import AsyncIterator, Iterable
 
@@ -236,6 +237,26 @@ def _shares_with_exo(model: str, config: Config, at: macs.Place | None, inner: b
             and cluster.server(config) is not None)
 
 
+# oMLX reads how much memory is free about once a second.
+IMAGES_SETTLE_S = 3.0
+
+
+def _idle_image_model(model: str, config: Config, at: macs.Place | None, inner: bool):
+    """The image engine holding a model this request may ask to give way, or
+    None. Only the outermost call, only a model on this machine."""
+    if not config.images_yield or at is not None or inner or not local.is_server_model(model):
+        return None
+    engine = sys.modules.get("llm_sidecar.images.engine")   # not imported: nothing held
+    if engine is None or engine.RESIDENT.model is None:
+        return None
+    server = local.server(config, local.split(model)[0])
+    return engine.RESIDENT if server is not None and server.on_this_machine else None
+
+
+def _out_of_memory(error: Exception) -> bool:
+    return getattr(error, "status", None) == 507 or macs._memory(error)
+
+
 def complete(
     messages: Messages,
     model: str,
@@ -251,6 +272,7 @@ def complete(
     _bare: bool = False,
     _at: macs.Place | None = None,
     _shared: bool = False,
+    _yielding: bool = False,
 ) -> Completion:
     """One blocking completion, retrying transient throttling with backoff.
 
@@ -284,6 +306,21 @@ def complete(
             messages, model, config, max_tokens=max_tokens,
             response_format=response_format,
         )
+
+    held = _idle_image_model(model, config, _at, _yielding or _shared or _placed or _bare)
+    if held is not None:
+        def again() -> Completion:
+            return complete(messages, model, config, max_tokens=max_tokens, temperature=temperature,
+                            web=web, web_results=web_results, retry_on_throttle=retry_on_throttle,
+                            response_format=response_format, extra=extra, _yielding=True)
+        try:
+            return again()
+        except Exception as e:
+            if not _out_of_memory(e) or not held.release_idle():
+                raise
+            logger.info("the image model gave way to %s", model)
+        time.sleep(IMAGES_SETTLE_S)
+        return again()
 
     if _shares_with_exo(model, config, _at, _shared or _placed or _bare):
         def ask() -> Completion:
@@ -455,6 +492,7 @@ async def stream(
     _bare: bool = False,
     _at: macs.Place | None = None,
     _shared: bool = False,
+    _yielding: bool = False,
 ) -> AsyncIterator[dict]:
     """Yield {"type": "token", "text": ...} then a final {"type": "usage", ...}.
 
@@ -480,6 +518,23 @@ async def stream(
         async for event in claude_api.stream(messages, model, config, max_tokens=max_tokens):
             yield event
         return
+
+    held = _idle_image_model(model, config, _at, _yielding or _shared or _placed or _bare)
+    if held is not None:
+        for last in (False, True):
+            started = False
+            try:
+                async for event in stream(messages, model, config, max_tokens=max_tokens,
+                                          temperature=temperature, client=client,
+                                          response_format=response_format, extra=extra, _yielding=True):
+                    started = True
+                    yield event
+                return
+            except Exception as e:
+                if started or last or not _out_of_memory(e) or not held.release_idle():
+                    raise
+                logger.info("the image model gave way to %s", model)
+            await asyncio.sleep(IMAGES_SETTLE_S)
 
     if _shares_with_exo(model, config, _at, _shared or _placed or _bare):
         for last in (False, True):

@@ -89,6 +89,10 @@ class ApiKeyRequest(BaseModel):
     persist: bool = False
 
 
+class ImagesYieldRequest(BaseModel):
+    enabled: bool
+
+
 class ClaudeCliRequest(BaseModel):
     enabled: bool = False
     # None leaves the configured path alone; "" clears it back to PATH lookup.
@@ -910,6 +914,14 @@ def create_app(config: Config | None = None) -> FastAPI:
             return claude_cli.check(cfg)
         except Exception as e:
             return {"enabled": cfg.claude_cli_enabled, "detail": str(e)[:200]}
+
+    @app.post("/config/images-yield")
+    def set_images_yield(req: ImagesYieldRequest, _: None = Depends(require_token),
+                         __: None = Depends(same_config)) -> dict:
+        """Whether an idle image model gives way to a local language model."""
+        cfg.images_yield = bool(req.enabled)
+        persist("images_yield")
+        return {"enabled": cfg.images_yield}
 
     @app.post("/config/claude-cli")
     def set_claude_cli(req: ClaudeCliRequest, _: None = Depends(require_token), __: None = Depends(same_config)) -> dict:

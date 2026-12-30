@@ -358,6 +358,15 @@ class _Resident:
             if mx is not None:
                 mx.clear_cache()
 
+    def release_idle(self) -> bool:
+        """Drop the model now if nothing is using it, because something else
+        needs the memory. It loads again with the next picture."""
+        with self._lock:
+            if self.model is None or self.in_use:
+                return False
+            self.unload()
+            return True
+
     def idle_limit(self) -> float:
         from .. import hardware
         usable = hardware.usable_gib()

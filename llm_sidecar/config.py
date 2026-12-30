@@ -69,6 +69,10 @@ class Config:
     # auto-routing would spend it on work they thought was free. So it has to
     # be switched on, and then named — see claude_cli.models().
     claude_cli_enabled: bool = False
+
+    # When this Mac refuses a local model for want of memory, drop an idle
+    # image model the sidecar is holding and ask once more.
+    images_yield: bool = False
     # Explicit path, for a machine with more than one install.
     claude_cli_path: str | None = None
     # Strip ANTHROPIC_API_KEY and friends from the child process, so a call
