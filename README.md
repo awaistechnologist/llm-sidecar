@@ -761,11 +761,13 @@ The other Mac then counts as local: `local_only` requests, and `local`,
 **stays on your local inference setup**. An app that tells its users nothing
 leaves their Mac should say so in those words. `local-alt` prefers a model on
 the other Mac, which needs no swap with `local`. Even then it is the cable only,
-never Wi-Fi, and never a model split across both Macs. Off by default. `llm-sidecar code`,
+never Wi-Fi; a model split across both Macs (below) counts, over that cable.
+Off by default. `llm-sidecar code`,
 `bench` and embeddings use this Mac only, unless you name another by a full id.
 
 **When other apps have filled both Macs**, a model that fits on an empty one
-may fit on neither. The two can then hold half each:
+may fit on neither. The two can then hold half each. It is also what happens
+when both refuse the whole model for memory, whatever the sizes suggested:
 
 ```bash
 llm-sidecar mac split Qwen4-35B-A3B-oQ4e-mtp          # --off undoes it
@@ -779,6 +781,7 @@ room for the whole model beside it: one Mac is several times faster than a split
 over the cable. `--model local/omlx/NAME-split` asks for it by name. A split takes
 text only, without `seed`, `logprobs` or `logit_bias`; a request with those, or
 with a longer prompt than it has room for, is not sent to it.
+A split left in memory is stopped when another model needs the room, if it is idle.
 
 It needs, once:
 
@@ -792,7 +795,7 @@ It needs, once:
   those and would send every word over Wi-Fi, so `mac split` stops and shows the
   commands. Everything else here works without this. If EXO is installed, give the
   port a second entry for this: EXO sets its own back to automatic every half hour.
-- For Qwen4, an oMLX release that can split it. 0.8.7 cannot.
+- For Qwen4, an oMLX that can split it. No official release can yet (up to 0.8.9): see jundot/omlx#6881.
 
 **Models too big for either Mac** need EXO, open on both, and
 `llm-sidecar local add exo http://127.0.0.1:52415`. You do not need it for

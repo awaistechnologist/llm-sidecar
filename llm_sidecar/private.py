@@ -20,6 +20,7 @@ import contextlib
 import contextvars
 import os
 import socket
+from dataclasses import replace
 from urllib.parse import urlparse
 from urllib.request import proxy_bypass_environment
 
@@ -141,6 +142,18 @@ def _covered_by_second_mac(srv, config: Config) -> bool:
                 and srv.name != "exo" and urlparse(srv.url).port != 52415 and _not_running(srv))
 
 
+def _split_stays_local(srv, wire: str, config: Config) -> bool:
+    """Whether a model cut across two Macs is still inside the local setup:
+    the second Mac counts as local, and the halves talk over the cable."""
+    from . import macs, split
+    mac = macs.second(config)
+    if mac is None or not mac.local or mac.use == "off" or srv.name != mac.pairs_with:
+        return False
+    view = macs.look(srv, macs.HERE_TIMEOUT)
+    row = split.row_for(view, wire) if view else None
+    return row is not None and not split.off_the_cable(replace(mac, network=False), view, row)
+
+
 def why_not(model: str, config: Config) -> str | None:
     """Why calling `model` would leave this machine, or None if it would not."""
     from . import catalogue, local, macs
@@ -184,7 +197,7 @@ def why_not(model: str, config: Config) -> str | None:
         # Nor does oMLX keep a prompt here for a model split across Macs.
         from . import split
         elsewhere = split.leaves_this_mac(srv, local.split(model)[1])
-        if elsewhere:
+        if elsewhere and not _split_stays_local(srv, local.split(model)[1], config):
             return "it is split across two Macs"
         if elsewhere is None:
             return f"{srv.name!r} did not say whether it runs here or split across two Macs"

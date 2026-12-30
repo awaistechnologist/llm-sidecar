@@ -13,6 +13,17 @@ aimed at whoever reported it. State what changed, what now breaks, and what
 to do instead. Anything that does not demand a change belongs in Added,
 Fixed or Changed.
 
+## [0.17.5] — 2026-12-30
+
+### Changed
+- With `mac set --local on`, `local_only` requests and the `local` names may use a model split across both Macs
+  (`mac split`), over the cable only. Before, they never used a split.
+
+### Fixed
+- A split left in memory no longer blocks other models: when a Mac refuses a model for memory and the split is idle, it is stopped and the model is asked again. The next request for the split model loads it again.
+- When both Macs refused a whole model for memory, a split that was set up for it was not tried: the choice was
+  made from size estimates alone. It is tried now, before any `fallback`.
+
 ## [0.17.4] — 2026-12-30
 
 ### Added

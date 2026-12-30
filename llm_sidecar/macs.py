@@ -445,11 +445,11 @@ def _there(mac: SecondMac, wire: str, why: str, fits: int | None = None,
 def for_request(mac: SecondMac) -> SecondMac | None:
     """The second Mac as this request may use it. None when the request must
     stay on this machine and the second Mac is not part of the local setup.
-    When it is, the cable only, and no split: a Wi-Fi hop or a model cut
-    across two Macs is not what that setting vouches for."""
+    When it is, the cable only, split or whole: a Wi-Fi hop is not what that
+    setting vouches for."""
     if not private.model_here():
         return mac
-    return replace(mac, network=False, split=False) if mac.local else None
+    return replace(mac, network=False) if mac.local else None
 
 
 def is_local_second(model: str, config: Config) -> bool:
@@ -581,6 +581,46 @@ def other(model: str, config: Config, tried: Place) -> Place | None:
         srv = local.server(config, name)
         return Place(srv, wire, why=f"{mac.name} failed") if srv else None
     return _there(mac, wire, "this Mac could not answer")
+
+
+def in_shares(model: str, config: Config, error: Exception, need: int | None) -> Place | None:
+    """The model cut across both Macs, after neither had the memory to run it
+    whole. The sizes first() goes by are estimates; a refusal is not. None when
+    there is no split set up, it may not be used, or the refusal was about
+    something other than memory."""
+    if not _memory(error) or need is None:
+        return None
+    mac = second(config)
+    mac = for_request(mac) if mac else None
+    if mac is None or mac.use != "auto" or not mac.split:
+        return None
+    name, wire = local.split(model)
+    srv = local.server(config, name)
+    if name != mac.pairs_with or srv is None or not srv.on_this_machine:
+        return None
+    view = look(srv, HERE_TIMEOUT)
+    row = split.row_for(view, wire) if view else None
+    return _split(mac, view, row, need, "neither Mac could hold all of it") if row else None
+
+
+def stop_split(model: str, config: Config, error: Exception) -> bool:
+    """Stop a split that is in memory and idle, after another model was refused
+    for memory. True when one was stopped. oMLX does not do this itself: the
+    split runs in processes of its own, which it counts as other apps."""
+    mac = second(config)
+    if mac is None or mac.use == "off" or not _memory(error):
+        return False
+    srv = local.server(config, mac.pairs_with)
+    if srv is None or not srv.on_this_machine or _running(srv.url):
+        return False
+    view = look(srv, HERE_TIMEOUT)
+    if view is None or view.active:
+        return False
+    wanted = split.row_for(view, local.split(model)[1])
+    held = [r for r in view.rows if r.get("split") and r["loaded"]
+            # not the one being asked for: it would only be loaded again
+            and not (wanted and r["name"] == wanted["name"] and local.split(model)[0] == srv.name)]
+    return bool(held) and unload_idle(replace(view, rows=held))
 
 
 def models(config: Config, but_not: set[str] = frozenset()) -> list[ModelInfo]:

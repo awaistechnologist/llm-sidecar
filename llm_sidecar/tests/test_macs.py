@@ -360,12 +360,12 @@ def test_a_local_second_mac_is_the_cable_only(net):
     assert ran(net) == (0, 0)
 
 
-def test_a_local_second_mac_never_takes_a_split(net):
-    c = cfg(local=True)
+def test_a_local_second_mac_may_split_over_the_cable_only(net):
+    c = cfg(local=True, network=True)
     with private.local_only():
-        assert macs.for_request(macs.second(c)).split is False
-    assert macs.for_request(macs.second(c)).network is False
-    assert macs.second(cfg(local=True, split=True)).split is True
+        usable = macs.for_request(macs.second(c))
+        assert usable.split is True and usable.network is False
+    assert macs.for_request(macs.second(c)).network is True
 
 
 def test_its_models_are_listed_for_local_only_only_when_local(net):

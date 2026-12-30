@@ -253,6 +253,13 @@ def _idle_image_model(model: str, config: Config, at: macs.Place | None, inner: 
     return engine.RESIDENT if server is not None and server.on_this_machine else None
 
 
+def _image_model_can_go(model: str, config: Config) -> bool:
+    """An idle image model is still to give way. That comes before a split:
+    the model then runs whole, at full speed."""
+    held = _idle_image_model(model, config, None, False)
+    return held is not None and not held.in_use
+
+
 def _out_of_memory(error: Exception) -> bool:
     return getattr(error, "status", None) == 507 or macs._memory(error)
 
@@ -445,8 +452,25 @@ def _complete_on_a_mac(place: macs.Place, messages: Messages, model: str, config
     def run(at: macs.Place, retry: bool) -> Completion:
         if at.why:
             logger.info(f"{model} → {at.label}: {at.why}")
-        with macs.in_use(at):
-            return complete(messages, model, config, retry_on_throttle=retry, _at=at, **kwargs)
+        def ask() -> Completion:
+            with macs.in_use(at):
+                return complete(messages, model, config, retry_on_throttle=retry, _at=at, **kwargs)
+
+        try:
+            return ask()
+        except Exception as e:
+            if at.split or not macs.stop_split(model, config, e):
+                raise
+            logger.info("an idle split gave way to %s", model)
+        time.sleep(IMAGES_SETTLE_S)
+        return ask()
+
+    def shared(error: Exception) -> macs.Place | None:
+        """Both Macs holding the model between them, when that was memory."""
+        if _image_model_can_go(model, config):
+            return None
+        return macs.in_shares(model, config, error, split.tokens(
+            messages, kwargs.get("max_tokens", 0), kwargs.get("extra")))
 
     try:
         # No backoff on the first try: the other Mac is a better use of the
@@ -461,13 +485,26 @@ def _complete_on_a_mac(place: macs.Place, messages: Messages, model: str, config
         if retry_on_throttle and isinstance(failed, httpx.HTTPStatusError) \
                 and failed.response.status_code in RETRYABLE_STATUS:
             return run(place, True)
-        raise macs.explain(failed, model, config, place) from failed
+        both = shared(failed)
+        if both is None:
+            raise macs.explain(failed, model, config, place) from failed
+        try:
+            return run(both, True)
+        except Exception as e:
+            raise macs.explain(failed, model, config, place) from e
     try:
         return run(other, retry_on_throttle)
     except Exception as e:
         if not macs.should_move(e, other):
             raise
-        raise macs.explain(failed, model, config, place, then=e) from e
+        both = shared(e) or shared(failed)
+        if both is None:
+            raise macs.explain(failed, model, config, place, then=e) from e
+        second = e
+    try:
+        return run(both, True)
+    except Exception as e:
+        raise macs.explain(failed, model, config, place, then=second) from e
 
 
 _HALF_GONE = "the other Mac's half stopped before the reply was finished. Ask again"
@@ -716,8 +753,9 @@ async def _stream_on_a_mac(place: macs.Place, messages: Messages, model: str, co
     Only until the first event: after that the reader has part of an answer
     and a second one would be glued to it."""
     failed: Exception | None = None
-    tried = place
-    for last in (False, True):
+    second: Exception | None = None
+    tried, last, shared = place, False, False
+    while True:
         started = told = False
         if place.why:
             logger.info(f"{model} → {place.label}: {place.why}")
@@ -741,12 +779,25 @@ async def _stream_on_a_mac(place: macs.Place, messages: Messages, model: str, co
                         f"{place.server.name} disconnected before the reply finished. "
                         "Ask again to run it on this Mac.") from e
                 raise
+            if not place.split and await asyncio.to_thread(macs.stop_split, model, config, e):
+                logger.info("an idle split gave way to %s", model)
+                await asyncio.sleep(IMAGES_SETTLE_S)
+                continue
             if last:
-                raise await asyncio.to_thread(
-                    macs.explain, failed, model, config, tried, e) from e
-            failed = e
-        other = await asyncio.to_thread(macs.other, model, config, place)
+                second = e
+            else:
+                failed = e
+            error = e
+        other = None if last else await asyncio.to_thread(macs.other, model, config, place)
+        if other is None and not shared and not _image_model_can_go(model, config):
+            # Neither could hold it: the two together, if that is set up.
+            need = split.tokens(messages, kwargs.get("max_tokens", 0), kwargs.get("extra"))
+            for memory in (error, failed):
+                other = await asyncio.to_thread(macs.in_shares, model, config, memory, need)
+                if other is not None:
+                    shared = True
+                    break
         if other is None:
             raise await asyncio.to_thread(
-                macs.explain, failed, model, config, place) from failed
-        place = other
+                macs.explain, failed, model, config, tried, second) from error
+        place, last = other, True

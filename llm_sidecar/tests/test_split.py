@@ -13,6 +13,7 @@ import pytest
 from llm_sidecar import choose, cli, client, local, macs, picker, private, split
 from llm_sidecar import config as config_mod
 from llm_sidecar.config import Config
+from llm_sidecar.images import engine
 from llm_sidecar.types import SidecarError
 from llm_sidecar.tests.test_macs import ASK, CABLE_IP, GIB, MODEL, QWEN, WIFI_IP, Omlx, cfg, net, ran  # noqa: F401
 
@@ -427,6 +428,73 @@ def test_local_only_is_never_split(two, second):
     assert len(two.here.asked) == 1
 
 
+def memory(n, ceiling=28):
+    """Both Macs look as if they have room, and both refuse for memory."""
+    n.here.ceiling, n.there.ceiling = ceiling * GIB, ceiling * GIB
+    n.there.fail = (507, "does not fit")
+    answer = n.here.answer
+
+    def refuse_whole(method, url, body, headers):
+        if url.endswith("/v1/chat/completions") and body["model"] != SPLIT:
+            n.here.asked.append(body)
+            return httpx.Response(507, json={"detail": "does not fit"}, request=httpx.Request(method, url))
+        return answer(method, url, body, headers)
+    n.here.answer = refuse_whole
+
+
+def test_a_refusal_for_memory_on_both_goes_to_the_split(two):
+    memory(two)
+    done = client.complete(ASK, MODEL, cfg())
+    assert done.served_by == "this Mac + mac2"
+    assert where(two) == ([f"mlx-community--{QWEN}", SPLIT], [QWEN])
+
+
+def test_a_stream_goes_to_the_split_too(two):
+    memory(two)
+
+    async def run():
+        return [e async for e in client.stream(ASK, MODEL, cfg())]
+    events = asyncio.run(run())
+    assert any(e.get("served_by") == "this Mac + mac2" for e in events)
+
+
+def test_a_local_request_may_be_split_when_the_second_mac_is_local(two):
+    memory(two)
+    with private.local_only():
+        done = client.complete(ASK, MODEL, cfg(local=True))
+        assert private.why_not(f"local/omlx/{SPLIT}", cfg(local=True)) is None
+    assert done.served_by == "this Mac + mac2"
+
+
+def test_a_local_request_is_not_split_over_wifi(two):
+    two.here.hosts = OVER_WIFI
+    two.links[WIFI_IP] = macs.NETWORK
+    with private.local_only():
+        assert private.why_not(f"local/omlx/{SPLIT}", cfg(local=True, network=True))
+
+
+def test_an_idle_image_model_gives_way_before_a_split(two, monkeypatch):
+    memory(two)
+    held = engine._Resident()
+    held.model, held.key = object(), "z-image-turbo"
+    monkeypatch.setattr(engine, "RESIDENT", held)
+    monkeypatch.setattr(engine, "_mx", lambda: None)
+    monkeypatch.setattr(client, "IMAGES_SETTLE_S", 0)
+    c = cfg()
+    c.images_yield = True
+    done = client.complete(ASK, MODEL, c)
+    # Whole was asked again with the picture model gone, and only then split.
+    assert held.model is None and done.served_by == "this Mac + mac2"
+    assert where(two)[0] == [f"mlx-community--{QWEN}"] * 2 + [SPLIT]
+
+
+def test_splitting_turned_off_stays_off(two):
+    memory(two)
+    with pytest.raises(SidecarError):
+        client.complete(ASK, MODEL, cfg(split=False))
+    assert SPLIT not in where(two)[0]
+
+
 # ── listing ──────────────────────────────────────────────────────────────
 
 
@@ -673,3 +741,54 @@ def test_choosing_warns_when_there_is_no_room_today():
     # Only the Mac it would be on counts.
     c.where = choose.HERE
     assert choose.tight(c, full, empty)
+
+
+# ── a split in memory gives way ──────────────────────────────────────────
+
+OTHER = "local/omlx/Only-Here-4bit"
+
+
+def in_the_way(n, monkeypatch):
+    """A split is in memory here, and another model is refused until it goes."""
+    n.here.models["Only-Here-4bit"] = dict(n.here.models[f"mlx-community--{QWEN}"], id="Only-Here-4bit")
+    n.here.loaded = True
+    answer, post = n.here.answer, httpx.post
+
+    def refuse(method, url, body, headers):
+        if url.endswith("/v1/chat/completions") and n.here.loaded:
+            n.here.asked.append(body)
+            return httpx.Response(507, json={"detail": "does not fit"}, request=httpx.Request(method, url))
+        return answer(method, url, body, headers)
+    n.here.answer = refuse
+
+    def unload(url, **k):
+        if url.endswith(f"{SPLIT}/unload"):
+            n.unloaded.append(url)
+            n.here.loaded = False
+            return httpx.Response(200, json={}, request=httpx.Request("POST", url))
+        return post(url, **k)
+    monkeypatch.setattr(httpx, "post", unload)
+    monkeypatch.setattr(client, "IMAGES_SETTLE_S", 0.0)
+
+
+def test_an_idle_split_gives_way_to_another_model(two, monkeypatch):
+    in_the_way(two, monkeypatch)
+    client.complete(ASK, OTHER, cfg())
+    assert len(two.unloaded) == 1 and where(two)[0] == ["Only-Here-4bit"] * 2
+
+
+def test_an_idle_split_gives_way_to_a_stream(two, monkeypatch):
+    in_the_way(two, monkeypatch)
+
+    async def read():
+        return [e async for e in client.stream(ASK, OTHER, cfg())]
+    asyncio.run(read())
+    assert len(two.unloaded) == 1
+
+
+def test_a_split_that_is_answering_is_left_alone(two, monkeypatch):
+    in_the_way(two, monkeypatch)
+    two.here.active = 1
+    with pytest.raises(Exception):
+        client.complete(ASK, OTHER, cfg())
+    assert not two.unloaded
