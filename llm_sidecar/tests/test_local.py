@@ -470,6 +470,14 @@ def test_code_alt_is_the_second_coding_model(fake, cfg, code):
     assert code.prepare(cfg)["variant"] == "qwen4-35b"
 
 
+def test_code_alt_can_have_a_context_of_its_own(fake, cfg, code):
+    cfg.code_model, cfg.code_alt_model = "local/omlx/qwen4-35b", "local/omlx/Qwen3.8-27B-4bit"
+    cfg.code_context, cfg.code_alt_context = 16384, 8192
+    assert code.prepare(cfg)["context"] == 16384
+    assert code.prepare(cfg, alt=True)["context"] == 8192
+    assert code.prepare(cfg, alt=True, context=4096)["context"] == 4096
+
+
 def test_code_alt_without_a_second_model_says_so(fake, cfg, code):
     cfg.code_model = cfg.models["balanced"] = "local/omlx/qwen4-35b"
     with pytest.raises(code.CodeError, match="code_alt_model"):

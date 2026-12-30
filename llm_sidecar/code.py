@@ -350,7 +350,7 @@ def prepare(config: Config, model: str | None = None, context: int | None = None
             alt: bool = False) -> dict:
     """Everything up to starting the agent. Returns what `run` needs."""
     model = model or (alt_model(config) if alt else config.code_model)
-    context = int(context or config.code_context)
+    context = int(context or (alt and config.code_alt_context) or config.code_context)
     exe = qwen_binary()
     if exe is None:
         raise CodeError("Qwen Code is not installed. Install it with: brew install qwen-code")

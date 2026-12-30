@@ -504,6 +504,49 @@ def test_a_stream_cut_midway_says_so_and_does_not_repeat(net):
     assert ran(net) == (0, 1)
 
 
+def sse(*events):
+    return "".join(f"data: {e if isinstance(e, str) else json.dumps(e)}\n\n" for e in events).encode()
+
+
+def says(text):
+    return {"choices": [{"delta": {"content": text}}]}
+
+
+WHY = "Request aborted mid-prefill: process memory limit exceeded (usage 28.3 GB)"
+# How oMLX gives up on a prompt it has begun to read: as text, then as an error.
+ABORTED = (says(f"\n\n[Error: {WHY}]"), {"error": {"message": f"oMLX memory guard: {WHY}", "code": None}})
+
+
+def test_out_of_memory_while_reading_moves_to_the_other_mac(net):
+    net.here.events = sse(*ABORTED)
+    got = collect(cfg())
+    assert [e["text"] for e in got if e["type"] == "token"] == ["O"]
+    assert ran(net)[1] == 1
+
+
+def test_out_of_memory_while_reading_on_both_says_so(net):
+    net.here.active, net.here.events, net.there.events = 1, sse(*ABORTED), sse(*ABORTED)
+    with pytest.raises(macs.SecondMacError) as e:
+        collect(cfg())
+    assert "disconnected" not in str(e.value)
+    assert "mid-prefill" in str(e.value) and macs.TOO_LONG in str(e.value)
+    assert e.value.status == 507
+
+
+def test_out_of_memory_midway_is_not_called_a_disconnect(net):
+    net.here.active, net.there.events = 1, sse(says("Half"), *ABORTED)
+    with pytest.raises(macs.SecondMacError, match="ran out of memory on mac2") as e:
+        collect(cfg())
+    assert e.value.status == 507 and ran(net) == (0, 1)
+
+
+@pytest.mark.parametrize("after", [[], [says(" more")]])
+def test_a_reply_that_only_looks_like_an_error_is_kept(net, after):
+    net.here.events = sse(says("[Error: 42]"), *after, "[DONE]")
+    text = "".join(e["text"] for e in collect(cfg()) if e["type"] == "token")
+    assert text == "[Error: 42]" + (" more" if after else "")
+
+
 # ── saying what is wrong ─────────────────────────────────────────────────
 
 

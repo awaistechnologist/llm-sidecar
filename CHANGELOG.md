@@ -13,6 +13,20 @@ aimed at whoever reported it. State what changed, what now breaks, and what
 to do instead. Anything that does not demand a change belongs in Added,
 Fixed or Changed.
 
+## [0.17.10] — 2026-12-30
+
+### Added
+
+- `code_alt_context`: the context `llm-sidecar code --alt` tells the agent, when it should be smaller than
+  `code_context`.
+
+### Fixed
+
+- A local server that ran out of memory while reading a prompt was reported as "disconnected before the reply
+  finished", because oMLX sends the reason as reply text before it sends the error. That text is no longer passed on
+  as an answer. The request now moves to the other Mac or the split as any memory refusal does, and if none can take
+  it the error is `no_room` and says the prompt did not fit beside the model.
+
 ## [0.17.9] — 2026-12-30
 
 ### Added

@@ -695,6 +695,8 @@ def should_move(error: Exception, place: Place) -> bool:
         # An answer that is no answer: not JSON, no choices, or an error
         # inside a 200 (client.UpstreamError). This Mac may well do better.
         return True
+    if _memory(error):
+        return True         # also inside a 200, from this Mac
     if isinstance(error, httpx.HTTPStatusError):
         status = error.response.status_code
         return (status >= 500 or status in (404, 409, 429) or _no_room(error)
@@ -705,20 +707,43 @@ def should_move(error: Exception, place: Place) -> bool:
 def _no_room(error: Exception | None) -> bool:
     """The Mac is full. oMLX says so with a 507, or, for a prompt that would
     not fit beside the model, with a 400 whose body explains."""
-    if not isinstance(error, httpx.HTTPStatusError):
-        return False
-    said = _said(error).lower()
-    return (error.response.status_code in (429, 503, 507)
-            or "memory guard" in said or "does not fit" in said)
+    if _memory(error):
+        return True
+    return isinstance(error, httpx.HTTPStatusError) and error.response.status_code in (429, 503, 507)
 
 
 def _memory(error: Exception | None) -> bool:
     """The refusal is about memory: the model or the prompt does not fit,
-    which waiting does not cure, as against a queue that is full."""
-    if not isinstance(error, httpx.HTTPStatusError):
+    which waiting does not cure, as against a queue that is full. It can also
+    come inside a 200, once the server has begun reading the prompt."""
+    if isinstance(error, httpx.HTTPStatusError):
+        status = error.response.status_code
+    elif getattr(error, "status", None) is not None:
+        status = error.status
+    else:
         return False
     said = _said(error).lower()
-    return error.response.status_code == 507 or "memory guard" in said or "does not fit" in said
+    return status == 507 or any(s in said for s in _MEMORY_WORDS)
+
+
+_MEMORY_WORDS = ("memory guard", "does not fit", "memory limit exceeded")
+# Said while it was reading the prompt: the model itself did fit.
+_PROMPT_WORDS = ("prefill", "rejected this prompt")
+TOO_LONG = ("The model fits, but this prompt did not fit beside it. Start a new conversation or send "
+            "less text, close apps to free memory, or use a smaller model.")
+
+
+def ran_out(error: Exception, model: str, place: Place) -> SecondMacError:
+    """Out of memory with part of the reply already sent."""
+    out = SecondMacError(f"{model} ran out of memory on {place.server.name if place.remote else place.label} before the reply finished. "
+                         f"{_said(error)}")
+    out.status = 507
+    return out
+
+
+def _advice(*errors: Exception | None) -> str:
+    said = [_said(e).lower() for e in errors if _memory(e)]
+    return f" {TOO_LONG}" if any(w in s for s in said for w in _PROMPT_WORDS) else ""
 
 
 def _said(error: Exception) -> str:
@@ -744,13 +769,14 @@ def explain(error: Exception, model: str, config: Config, tried: Place,
     if then is not None:
         here, there = (_said(then), _said(error)) if tried.remote else (_said(error), _said(then))
     elif tried.remote:
-        out = SecondMacError(f"{model} on {name}: {_said(error)}")
+        out = SecondMacError(f"{model} on {name}: {_said(error)}{_advice(error)}")
         out.status = 507 if _memory(error) else 503 if _no_room(error) else 0
         return out
     else:
         here = _said(error)
         there = diagnose(config, quick=True, model=model)["message"]
-    out = SecondMacError(f"{model} could not run on either Mac. This Mac: {here}. {name}: {there}")
+    out = SecondMacError(f"{model} could not run on either Mac. This Mac: {here}. {name}: {there}"
+                         f"{_advice(error, then)}")
     out.status = (507 if _memory(error) or _memory(then) else
                   503 if _no_room(error) or _no_room(then) else 0)
     return out

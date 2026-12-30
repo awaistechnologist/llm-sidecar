@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import sys
 import time
 from typing import AsyncIterator, Iterable
@@ -204,6 +205,11 @@ def _plain(extra: dict | None) -> dict | None:
     if not extra:
         return extra
     return {k: v for k, v in extra.items() if k not in local.NO_THINK}
+
+
+# oMLX sends the reason it gave up as text of the reply, and then again as an
+# error. Passed on, the first would make a refusal look like a reply cut short.
+_ERROR_AS_TEXT = re.compile(r"\s*\[Error: .*\]\s*\Z", re.S)
 
 
 def _raise_for_body(data: dict, model: str) -> None:
@@ -642,6 +648,7 @@ async def stream(
             # How a split ended is known only from its token count, which can
             # come before or after the word that it finished.
             held: dict | None = {} if _at and _at.split else None
+            notice = ""         # see _ERROR_AS_TEXT
             try:
                 async with client.stream("POST", url, json=payload, headers=headers) as resp:
                     if resp.status_code >= 400:
@@ -668,6 +675,11 @@ async def stream(
                             raise UpstreamError(f"{model}: part of the reply could not be read")
                         if data.get("error"):
                             _raise_for_body(data, model)
+                        if notice:
+                            # No error came with it: it was the reply after all.
+                            emitted = True
+                            yield {"type": "token", "text": notice}
+                            notice = ""
 
                         choices = data.get("choices") or []
                         if choices:
@@ -680,8 +692,12 @@ async def stream(
                                 emitted = True
                                 yield {"type": "reasoning", "text": thought}
                             if delta.get("content"):
-                                emitted = True
-                                yield {"type": "token", "text": delta["content"]}
+                                if not emitted and local.is_server_model(model) \
+                                        and _ERROR_AS_TEXT.match(str(delta["content"])):
+                                    notice = delta["content"]
+                                else:
+                                    emitted = True
+                                    yield {"type": "token", "text": delta["content"]}
                             if delta.get("tool_calls"):
                                 emitted = True
                                 yield {"type": "tool_calls", "delta": delta["tool_calls"]}
@@ -699,6 +715,9 @@ async def stream(
                             else:
                                 held["usage"] = usage
                                 gone = _half_gone(data["usage"])
+                if notice:
+                    emitted = True
+                    yield {"type": "token", "text": notice}
                 if not ended:
                     # Or half an answer would pass for a whole one.
                     raise UpstreamError(f"{model}: the reply stopped before it was finished")
@@ -780,6 +799,8 @@ async def _stream_on_a_mac(place: macs.Place, messages: Messages, model: str, co
             if not macs.should_move(e, place):
                 raise
             if started:
+                if macs._memory(e):
+                    raise macs.ran_out(e, model, place) from e
                 if place.remote:
                     raise macs.SecondMacError(
                         f"{place.server.name} disconnected before the reply finished. "

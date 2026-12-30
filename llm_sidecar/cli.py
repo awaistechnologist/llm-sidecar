@@ -1103,7 +1103,7 @@ def main(argv: list[str] | None = None) -> int:
                     help="Ollama model, or local/<server>/<model> (default: config code_model)")
     co.add_argument("--alt", action="store_true",
                     help="use the second coding model (config code_alt_model, else the model `local` stands for)")
-    co.add_argument("--context", type=int, default=None, help="context length in tokens (default 65536)")
+    co.add_argument("--context", type=int, default=None, help="context length in tokens (default: config code_context, or code_alt_context with --alt)")
     co.add_argument("--check", action="store_true", help="set everything up and report, without starting")
     co.add_argument("--no-thinking", action="store_true", dest="no_thinking",
                     help="ask the model to answer without thinking first (faster; config code_thinking)")

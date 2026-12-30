@@ -913,7 +913,8 @@ whichever Mac has room, or split across both where that is set up
 ([two Macs](#two-macs)). It is asked for by its full name and with
 `local_only`, so no other model answers and nothing leaves your machines.
 `llm-sidecar code --alt` uses a second coding model: `code_alt_model`, or else
-the model `local` stands for.
+the model `local` stands for. `code_alt_context` gives it a context of its own,
+for a model that leaves less memory for the conversation.
 
 No copy of the model is made, because the server serves it at the context it
 was built for; the agent is told the smaller of `code_context` and the

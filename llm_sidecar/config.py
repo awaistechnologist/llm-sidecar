@@ -108,6 +108,8 @@ class Config:
     # 64K is what coding agents need to hold a few files and the agent's own
     # instructions; Ollama's default for this model is 32K.
     code_context: int = 65536
+    # The same for `--alt`, whose model may have less room. 0 is `code_context`.
+    code_alt_context: int = 0
     # None leaves thinking to the agent and the model's own default. False
     # asks the model to answer without it: faster, and on short tasks no
     # less accurate. True is the same as None today.
