@@ -600,7 +600,36 @@ def in_shares(model: str, config: Config, error: Exception, need: int | None) ->
         return None
     view = look(srv, HERE_TIMEOUT)
     row = split.row_for(view, wire) if view else None
+    if row is None:
+        return None
+    if not row["loaded"] and _wait_until_idle(mac):
+        split.try_again(row["split"])       # it may have failed only for being busy
+        view = look(srv, HERE_TIMEOUT)
+        row = split.row_for(view, wire) if view else None
     return _split(mac, view, row, need, "neither Mac could hold all of it") if row else None
+
+
+# How long a split is worth waiting for: its other half cannot be loaded
+# beside a model the second Mac is answering with.
+BUSY_WAIT_S = 120.0
+BUSY_POLL_S = 1.0
+
+
+def _wait_until_idle(mac: SecondMac) -> bool:
+    """Wait for the second Mac to finish what it is doing. True when this had
+    to wait and it did finish."""
+    until = time.time() + BUSY_WAIT_S
+    waited = False
+    while True:
+        seen = _look_there(mac)
+        if seen is None or not seen[0].busy:
+            return waited and seen is not None
+        if time.time() >= until:
+            return False
+        if not waited:
+            logger.info("waiting for %s to finish before splitting", mac.name)
+            waited = True
+        time.sleep(BUSY_POLL_S)
 
 
 def stop_split(model: str, config: Config, error: Exception) -> bool:

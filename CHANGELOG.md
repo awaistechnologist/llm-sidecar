@@ -13,6 +13,13 @@ aimed at whoever reported it. State what changed, what now breaks, and what
 to do instead. Anything that does not demand a change belongs in Added,
 Fixed or Changed.
 
+## [0.17.8] — 2026-12-30
+
+### Fixed
+
+- A split is no longer given up on because the second Mac is busy. After both Macs refuse a whole model, the
+  sidecar waits up to two minutes for the second Mac to finish, then sets the split up.
+
 ## [0.17.7] — 2026-12-30
 
 ### Fixed

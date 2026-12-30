@@ -55,6 +55,11 @@ def contexts(longest: int | None, need: int) -> list[int]:
     return [c for c in CONTEXTS if c >= need and (c <= (longest or CONTEXTS[0]) or c == CONTEXTS[-1])]
 
 
+def try_again(name: str) -> None:
+    """Forget that this split could not be started a moment ago."""
+    _failed.pop(name, None)
+
+
 def forget() -> None:
     _failed.clear()
     _reason.clear()

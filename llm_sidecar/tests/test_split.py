@@ -878,3 +878,41 @@ def test_a_memory_refusal_on_a_stream_does_not_either(two):
     asyncio.run(read())
     assert not local._plain
     assert all(b["enable_thinking"] is False for b in two.here.asked + two.there.asked)
+
+
+# ── a busy second Mac is waited for ──────────────────────────────────────
+
+
+def busy_for(n, monkeypatch, polls):
+    """Both refuse the whole model, and the second Mac is answering another
+    request until it has been asked about it `polls` times."""
+    memory(n)
+    n.there.active, n.there.used = 1, 20 * GIB
+    left = [polls]
+    admin = n.here.admin
+
+    def no_room_while_busy(method, path, body):
+        if path == "/cluster/replan" and n.there.active:
+            return 400, {"detail": "do not fit the supplied per-node budgets"}
+        return admin(method, path, body)
+    n.here.admin = no_room_while_busy
+
+    def sleep(_):
+        left[0] -= 1
+        if left[0] <= 0:
+            n.there.active, n.there.used = 0, 0
+    monkeypatch.setattr(macs.time, "sleep", sleep)
+
+
+def test_a_split_waits_for_the_other_mac_to_finish(two, monkeypatch):
+    busy_for(two, monkeypatch, 3)
+    client.complete(ASK, MODEL, cfg())
+    assert where(two)[0][-1] == SPLIT
+
+
+def test_a_split_does_not_wait_for_ever(two, monkeypatch):
+    busy_for(two, monkeypatch, 10 ** 9)
+    monkeypatch.setattr(macs, "BUSY_WAIT_S", 0.0)
+    with pytest.raises(Exception):
+        client.complete(ASK, MODEL, cfg())
+    assert SPLIT not in where(two)[0]
