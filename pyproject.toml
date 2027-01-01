@@ -68,7 +68,7 @@ mcp = []
 # Everything under llm_sidecar/images imports mflux lazily, so the package
 # installs, imports and tests cleanly without it.
 images = [
-    "mflux==0.24.0; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "mflux==0.25.0; sys_platform == 'darwin' and platform_machine == 'arm64'",
     "pillow; sys_platform == 'darwin' and platform_machine == 'arm64'",
 ]
 
